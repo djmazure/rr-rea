@@ -47,6 +47,23 @@ create_clock -name {rr_rea_udrck} -period 33.333 [get_pins {*/u_ujtag/UDRCK}]
 #    1.9 ns and the jtag-domain async-reset (ALn) paths into the same flops
 #    about 3.9 ns. NOT set_clock_groups: it waives the crossing instead of
 #    bounding it.
+#
+#    Expected at synthesis, harmless at signoff: Synplify reports "@E ... was not
+#    applied to the design because the from list is incorrect: it contains no
+#    clock, primary input, sequential cell, or sequential cell clock pin" for
+#    this line and the set_min_delay below, and drops both at synthesis only;
+#    synthesis still completes. Do NOT "fix" the -from. Measured 2026-11-16
+#    (RTL-P2.2439, MPFS095T, Libero 2025.2, REA under u_rea), each form with
+#    impossible bounds (max 0.05, min +30) so that a scored bound must fail:
+#      -from [get_cells {*}]  SmartTime 20 setup paths (worst -1.810 ns) and 20
+#                             hold paths (worst -31.123 ns) into u_cdc_*/s1:D:
+#                             SCORED (P&R job 0bf28069e5e3)
+#      -from [all_registers]  Synplify clean; SmartTime "Timing constraints have
+#                             been met", no path: NOT SCORED (P&R b79a47eb1c16)
+#      -to only               Synplify clean; SmartTime no path: NOT SCORED
+#                             (P&R 24a9bb014861)
+#    Either Synplify-clean form leaves every crossing unbounded at signoff with
+#    no error. tests/test_rea_microchip_sdc_from_scored_p2_2439.py pins this.
 set_max_delay 5.000 -from [get_cells {*}] -to [get_cells {*/u_top/*u_cdc_*/s1*}]
 
 # 3) Remove the hold requirement on the same crossings. Vivado's

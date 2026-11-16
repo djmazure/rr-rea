@@ -15,9 +15,16 @@
 # THREE INDEPENDENT VERSION SURFACES — they do NOT have to agree, and briefly
 # agreeing on 0.9.0 (RTL-P2.1106) was a coincidence of values, not a contract:
 #
-#   version: below        the PACKAGE version the registry pins   -> 1.15.0
+#   version: below        the PACKAGE version the registry pins   -> 1.15.1
 #   rea_regbank.yml       the REGISTER MAP version                -> 0.15.0
 #   C_REA_VERSION         the on-chip RUNTIME FEATURE TIER        -> 0x52454113
+#
+# 1.15.1 (RTL-P2.2439) is a PATCH, comment and test only: the two Libero CDC
+# bounds in rr_rea_scoped_microchip.sdc keep `-from [get_cells {*}]`, the only
+# -from form SmartTime scores (measured with impossible bounds on MPFS095T);
+# Synplify's @E for that list at synthesis is expected and harmless, and
+# `-from [all_registers]` or no -from bound nothing at signoff. Constraint
+# bytes, RTL, register map and runtime tier unchanged.
 #
 # 1.15.0 (REA-P2.32) is a MINOR: G_ARM_AT_RESET (default false = existing
 # builds bit-identical) and the G_RESET_* configuration generics on
@@ -309,7 +316,7 @@
 
 name: rea
 namespace: routertl
-version: 1.15.0
+version: 1.15.1
 description: RouteRTL Embedded Analyzer JTAG logic analyzer IP.
 license: MIT
 library: rr_rea

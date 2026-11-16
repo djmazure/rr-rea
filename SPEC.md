@@ -874,6 +874,14 @@ does not. On a PolarFire SoC Discovery build (MPFS095T, Libero 2025.2): without
 it 2754 of 5033 checks were unconstrained (the whole 2524-check JTAG domain);
 with it 0 of 7557, and no setup or hold violation.
 
+Both bounds are written `-from [get_cells {*}]`, the only `-from` form
+SmartTime scores (RTL-P2.2439, MPFS095T, Libero 2025.2, impossible bounds max
+0.05 ns / min +30 ns): it reported 20 setup and 20 hold violations into
+`u_cdc_*/s1:D`, while `-from [all_registers]` and a `-to`-only bound reported
+none. Synplify rejects the `get_cells {*}` from-list at synthesis ("@E ... the
+from list is incorrect") and drops the two bounds there only; that message is
+expected and does not affect signoff.
+
 Outside RouteRTL, add the same file with `read_xdc -ref rr_rea_top
 rr_rea_scoped.xdc` after your own clocks are defined (Vivado), or
 `set_global_assignment -name SDC_FILE rr_rea_scoped.sdc` after your own SDC
