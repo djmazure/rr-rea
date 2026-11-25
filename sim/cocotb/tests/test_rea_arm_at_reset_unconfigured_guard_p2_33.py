@@ -17,22 +17,31 @@ rejects legal builds is a lockout, not a guard.
 
 from __future__ import annotations
 
-import sys as _sys
-from pathlib import Path as _Path
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
 
 import pytest
 
-# The sibling helper import needs this directory on sys.path. pytest's default
-# prepend mode supplies it, but --import-mode=importlib does not: that is the
-# mode tich-super's pytest.ini sets, and it applies whenever rr-rea is checked
-# out as its submodule (REA-P3.12).
-_tb = str(_Path(__file__).resolve().parent)
-if _tb not in _sys.path:
-    _sys.path.insert(0, _tb)
-del _tb
+from sdk.cocotb_helpers import requires
 
-from sdk.cocotb_helpers import requires  # noqa: E402
-from test_rea_qual_elab_guard_p2_7 import _elaborate  # noqa: E402
+_RTL = Path(__file__).resolve().parents[3] / "rtl"
+_FIX = Path(__file__).resolve().parent / "fixtures"
+_SOURCES = [
+    _RTL / "rr_rea_pkg.vhd",
+    _FIX / "rr_rea_build_id_stub.vhd",
+    _RTL / "rr_rea_dpram.vhd",
+    _RTL / "rr_rea_capture_fsm.vhd",
+    _RTL / "rr_rea_regbank.vhd",
+    _RTL / "rr_rea_cdc.vhd",
+    _RTL / "rr_rea_jtag_iface.vhd",
+    _RTL / "rr_rea_crc_sweep.vhd",
+    _RTL / "rr_rea_fill_fsm.vhd",
+    _RTL / "rr_rea_trust_core.vhd",
+    _RTL / "rr_rea_axis_window.vhd",
+    _RTL / "rr_rea_top.vhd",
+]
 
 GUARD = "C_RESET_TRIG_GUARD"
 
@@ -47,6 +56,35 @@ OP_RISE = 4 << 4
 # COND_CFG slot 0: [27:24] op, [23:16] field width, [15:8] field lsb.
 COND_EQ_8BIT = (0 << 24) | (8 << 16) | (0 << 8)
 COND_EQ_0BIT_LSB4 = (0 << 24) | (0 << 16) | (4 << 8)
+
+
+def _elaborate(generics: dict) -> subprocess.CompletedProcess:
+    # nvc when present, else ghdl --synth (REA-T3.4): the same fallback as
+    # test_rea_qual_elab_guard_p2_7._elaborate, so a host without nvc runs
+    # these checks instead of skipping them, and one with neither fails.
+    nvc = shutil.which("nvc")
+    with tempfile.TemporaryDirectory() as tmp:
+        if nvc is not None:
+            work = f"--work={tmp}/work"
+            analyze = subprocess.run(
+                [nvc, work, "--std=2008", "-a", *map(str, _SOURCES)],
+                capture_output=True, text=True, errors="replace")
+            assert analyze.returncode == 0, f"analyze failed: {analyze.stderr}"
+            return subprocess.run(
+                [nvc, work, "--std=2008", "-e", "rr_rea_top",
+                 *[f"-g{k}={v}" for k, v in generics.items()]],
+                capture_output=True, text=True, errors="replace")
+        ghdl = shutil.which("ghdl")
+        assert ghdl is not None, (
+            "neither nvc nor ghdl is on PATH — REA elaboration guards cannot run"
+        )
+        return subprocess.run(
+            [ghdl, "--synth", "--out=none", "-fcaret-diagnostics",
+             "--std=08", f"--workdir={tmp}",
+             *[f"-g{k}={v}" for k, v in generics.items()],
+             *map(str, _SOURCES), "-e", "rr_rea_top"],
+            capture_output=True, text=True, errors="replace")
+
 
 _BASE = {"G_SAMPLE_W": 12, "G_DEPTH": 64, "G_TRIG_CONDS": 2}
 _ARMED = {**_BASE, "G_ARM_AT_RESET": "true",

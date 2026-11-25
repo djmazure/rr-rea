@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: MIT
 """REA-T3.4 — REA elaboration guards run unskipped without nvc via GHDL.
 
-`sim/cocotb/tests/test_rea_qual_elab_guard_p2_7.py` and its consumers
-`sim/cocotb/tests/test_rea_seq_elab_guard_p3_7.py` and
-`sim/cocotb/tests/test_rea_arm_at_reset_unconfigured_guard_p2_33.py` previously
+`sim/cocotb/tests/test_rea_qual_elab_guard_p2_7.py`, its consumer
+`sim/cocotb/tests/test_rea_seq_elab_guard_p3_7.py`, and
+`sim/cocotb/tests/test_rea_arm_at_reset_unconfigured_guard_p2_33.py` (which
+keeps its own copy of the elaboration helper) previously
 skipped all 24 elaboration checks whenever `nvc` was absent from PATH
 (`needs_nvc`), even on hosts that provide `ghdl` (which `tests/` requires
 unconditionally), and exited 0 (`skipped`) when neither elaborator was on PATH.
@@ -20,8 +21,8 @@ These tests verify four independent invariants:
    host, each placed first on PATH. A bench whose first `ghdl` is a newer
    build would otherwise never exercise Ubuntu's `/usr/bin/ghdl` 1.0, the
    build a landing reviewer saw fail every legal configuration.
-2. With both `nvc` and `ghdl` removed from PATH, all 24 checks fail closed
-   naming the missing elaborators, with 0 skips.
+2. With both `nvc` and `ghdl` removed from PATH, all 24 checks fail closed,
+   each on the assertion naming the missing elaborators, with 0 skips.
 3. Default-arm (`G_ARM_AT_RESET=false`) `ghdl --synth` of `rr_rea_top` succeeds
    under every `ghdl` executable installed on the host PATH (covering
    `rea_reset_pf_thr_m1` under Ubuntu's `/usr/bin/ghdl` 1.0 even when shadowed).
@@ -32,6 +33,7 @@ These tests verify four independent invariants:
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -229,12 +231,21 @@ def test_elab_guards_fail_closed_without_nvc_or_ghdl(tmp_path: Path) -> None:
     assert shutil.which("ghdl", path=no_elab_path) is None
     proc = _run_elab_guards(no_elab_path, tmp_path / "run_tmp")
     out = proc.stdout + proc.stderr
+    # One traceback line per check: each guard file carries its own
+    # `_elaborate` fail-closed assert (test_rea_arm_at_reset_unconfigured_guard_p2_33
+    # keeps a local copy), so every check must fail on that message.
+    named = len(re.findall(
+        r"^E\s+AssertionError: neither nvc nor ghdl is on PATH — REA elaboration "
+        r"guards cannot run$", out, flags=re.M))
     assert (
         proc.returncode != 0
         and "24 failed" in out
         and "skipped" not in out.lower()
-        and "neither nvc nor ghdl is on PATH — REA elaboration guards cannot run" in out
-    ), f"REA-T3.4: elab guards did not fail closed without nvc or ghdl:\n{out}"
+        and named == 24
+    ), (
+        f"REA-T3.4: elab guards did not fail closed without nvc or ghdl "
+        f"({named} of 24 failures name the missing elaborators):\n{out}"
+    )
 
 
 def test_top_elaborates_under_every_host_ghdl_for_default_arm(tmp_path: Path) -> None:
