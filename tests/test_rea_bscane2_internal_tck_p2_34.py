@@ -35,6 +35,7 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -139,11 +140,14 @@ def _xdc_order() -> list[tuple[str, str]]:
     return out
 
 
-def _apply(seq: int, pins: list[str]) -> dict:
-    """Source the shipped XDC files in ip.yml order; return clocks, bounds, msgs."""
+def _apply(seq: int, pins: list[str], xdc: dict[str, Path] | None = None) -> dict:
+    """Source the shipped XDC files in ip.yml order; return clocks, bounds, msgs.
+
+    ``xdc`` maps an ip.yml path to a file read in its place (a mutated copy).
+    """
     body = []
     for _ref, rel in _xdc_order():
-        text = (REPO / rel).read_text(encoding="utf-8")
+        text = (xdc or {}).get(rel, REPO / rel).read_text(encoding="utf-8")
         body.append(f"# --- {rel}\n{text}")
     dump = r"""
 dict for {n c} $::clocks { puts "CLOCK|$n|[dict get $c src]|[dict get $c period]" }
@@ -152,11 +156,20 @@ foreach m $::msgs { puts "MSG|$m" }
 """
     script = (f"set ::seq {seq}\nset ::pins {{{' '.join(pins)}}}\n{_STUBS}\n"
               + "\n".join(body) + "\n" + dump)
-    proc = subprocess.run([TCLSH], input=script, capture_output=True,
-                          text=True, errors="replace", timeout=30)
+    # Run the script as a FILE, never on stdin: tclsh reading stdin prints an
+    # error and goes on to the next command, exiting 0, so a broken XDC would
+    # evaluate "clean". As a file, the first uncaught error stops tclsh with
+    # exit 1. Every expected Vivado message goes to ::msgs on stdout, so
+    # anything on stderr is an evaluation error too.
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "rea_xdc_harness.tcl"
+        path.write_text(script, encoding="utf-8")
+        proc = subprocess.run([TCLSH, str(path)], capture_output=True, stdin=subprocess.DEVNULL,
+                              text=True, errors="replace", timeout=30)
     assert proc.returncode == 0, (
         f"the shipped XDC fails to evaluate (rc {proc.returncode}):\n"
         f"{proc.stdout}\n{proc.stderr}")
+    assert not proc.stderr, f"the shipped XDC wrote to stderr:\n{proc.stderr}"
     out: dict = {"clocks": {}, "bounds": [], "msgs": []}
     for line in proc.stdout.splitlines():
         kind, _, rest = line.partition("|")
@@ -254,3 +267,19 @@ def test_spec_names_the_jtag_clock_pin_on_each_family():
     assert set(rows) >= {"7-series", "UltraScale+"}, rows.keys()
     assert "`u_top/tck_i`" in rows["7-series"].split("|")[3], rows["7-series"]
     assert "`INTERNAL_TCK`" in rows["UltraScale+"].split("|")[3], rows["UltraScale+"]
+
+
+def test_harness_fails_on_a_tcl_evaluation_error(tmp_path):
+    # Review finding on REA-P2.34: tclsh reading stdin exits 0 when a command
+    # errors, so a broken XDC evaluated "clean". This mutation (the land
+    # reviewer's) makes the 7-series branch raise "get_property: no objects"
+    # and leaves rr_rea_tck_src undefined; the harness must report it.
+    rel = "constraints/rr_rea_xilinx7_scoped.xdc"
+    text = (REPO / rel).read_text(encoding="utf-8")
+    good = "[get_pins u_bscane2/INTERNAL_TCK] : {}}"
+    assert text.count(good) == 1, f"{rel}: the 7-series clock-source branch moved"
+    bad = tmp_path / "rr_rea_xilinx7_scoped.xdc"
+    bad.write_text(text.replace(good, "[get_pins u_bscane2/INTERNAL_TCK] : [get_property PERIOD {}]}"),
+                   encoding="utf-8")
+    with pytest.raises(AssertionError, match="get_property: no objects"):
+        _apply(**SERIES7, xdc={rel: bad})
