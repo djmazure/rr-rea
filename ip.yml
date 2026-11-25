@@ -15,9 +15,22 @@
 # THREE INDEPENDENT VERSION SURFACES — they do NOT have to agree, and briefly
 # agreeing on 0.9.0 (RTL-P2.1106) was a coincidence of values, not a contract:
 #
-#   version: below        the PACKAGE version the registry pins   -> 1.15.2
+#   version: below        the PACKAGE version the registry pins   -> 1.15.3
 #   rea_regbank.yml       the REGISTER MAP version                -> 0.15.0
 #   C_REA_VERSION         the on-chip RUNTIME FEATURE TIER        -> 0x52454113
+#
+# 1.15.3 (REA-P2.34) is a PATCH, constraints only: on UltraScale+ the JTAG
+# clock is declared at BSCANE2 INTERNAL_TCK. Vivado models BSCANE2 there as a
+# sequential cell whose CAPTURE/SHIFT/UPDATE/SEL outputs are clock-to-Q arcs
+# of that hidden pin, so with the clock only on tck_i check_timing no_clock
+# listed INTERNAL_TCK and the RTL-P2.1382 / RTL-P2.1731 no_clock gates refused
+# every UltraScale+ REA build (measured, xck26, Vivado 2024.1; field report
+# Vivado 2025.2). rr_rea_xilinx7_scoped.xdc now re-declares the tck_i clock
+# (same name, same period) at INTERNAL_TCK when BSCANE2 is IS_SEQUENTIAL, so
+# one clock times the BSCANE2 -> tck_i paths, and applies the REA-P2.19 output
+# bound only when it is not (7-series), which also removes six CRITICAL
+# WARNING Constraints 18-515 on UltraScale+. 7-series timing is unchanged. No
+# RTL, register-map or runtime-tier change.
 #
 # 1.15.2 (REA-P2.33) is a PATCH: elaboration of a G_ARM_AT_RESET build now
 # FAILS when its reset trigger fires on every sample (EQ on an empty mask,
@@ -328,7 +341,7 @@
 
 name: rea
 namespace: routertl
-version: 1.15.2
+version: 1.15.3
 description: RouteRTL Embedded Analyzer JTAG logic analyzer IP.
 license: MIT
 library: rr_rea
@@ -410,7 +423,9 @@ build:
       - constraints/rr_rea_scoped.xdc
       # REA-P2.19: the BSCANE2 output bound lives in the Xilinx wrapper, above
       # rr_rea_top, so it names its own scope (RTL-P2.1532; needs an rr that
-      # reads {path, ref} entries).
+      # reads {path, ref} entries). REA-P2.34: on UltraScale+ the same file
+      # moves the tck_i clock to BSCANE2 INTERNAL_TCK by name, so it must stay
+      # listed AFTER rr_rea_scoped.xdc, which creates that clock.
       - path: constraints/rr_rea_xilinx7_scoped.xdc
         ref: rr_rea_xilinx7
     # REA-P2.12: the Quartus twin. Quartus has no `read_xdc -ref`, so rr applies

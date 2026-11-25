@@ -34,6 +34,22 @@ def _commands(rel: str) -> list[str]:
             if ln.strip() and not ln.strip().startswith("#")]
 
 
+def _bound_command() -> str:
+    """The one set_max_delay in the file, which bounds $rr_rea_bscan_out."""
+    cmds = [c for c in _commands(XDC_REL) if c.startswith("set_max_delay")]
+    assert len(cmds) == 1, cmds
+    assert re.search(r"-datapath_only\s+[\d.]+\s+-from\s+\$rr_rea_bscan_out$", cmds[0]), cmds[0]
+    return cmds[0]
+
+
+def _bscan_out_list() -> str:
+    """The pins the bound applies to (the 7-series branch, REA-P2.34)."""
+    _bound_command()
+    sets = [c for c in _commands(XDC_REL) if c.startswith("set rr_rea_bscan_out ")]
+    assert len(sets) == 1, sets
+    return sets[0]
+
+
 def _wrapper() -> str:
     return re.sub(r"--[^\n]*", "", WRAPPER.read_text(encoding="utf-8"))
 
@@ -52,9 +68,9 @@ def test_ref_is_the_entity_that_instantiates_bscane2():
 
 
 def test_every_named_pin_is_a_mapped_bscane2_output():
-    cmds = _commands(XDC_REL)
-    assert len(cmds) == 1 and cmds[0].startswith("set_max_delay -datapath_only")
-    pins = re.findall(r"u_bscane2/(\w+)", cmds[0])
+    # REA-P2.34: the bound's pins are set by the 7-series branch of
+    # rr_rea_bscan_out and the set_max_delay takes them from there.
+    pins = re.findall(r"u_bscane2/(\w+)", _bscan_out_list())
     # REA-P2.22 connected BSCANE2 TMS (the tap_tms mirror), so it is bounded too.
     assert sorted(pins) == ["CAPTURE", "SEL", "SHIFT", "TDI", "TMS", "UPDATE"], pins
     port_map = re.search(r"u_bscane2\s*:\s*BSCANE2.*?port\s+map\s*\((.*?)\);",
@@ -70,5 +86,5 @@ def test_bound_is_half_the_declared_tck_period():
            if c.startswith("create_clock") and "tck_i" in c]
     period = float(re.search(r"-period\s+([\d.]+)", tck[0]).group(1))
     bound = float(re.search(r"-datapath_only\s+([\d.]+)",
-                            _commands(XDC_REL)[0]).group(1))
+                            _bound_command()).group(1))
     assert abs(bound - period / 2) < 0.001, (bound, period)

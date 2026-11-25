@@ -71,6 +71,11 @@ def test_xdc_bounds_tms_with_the_other_bscane2_outputs():
     text = re.sub(r"\\\n", " ", XDC.read_text(encoding="utf-8"))
     cmds = [ln.strip() for ln in text.splitlines()
             if ln.strip() and not ln.strip().startswith("#")]
-    assert len(cmds) == 1 and cmds[0].startswith("set_max_delay -datapath_only")
-    pins = sorted(re.findall(r"u_bscane2/(\w+)", cmds[0]))
+    # REA-P2.34: the set_max_delay takes its pins from rr_rea_bscan_out.
+    bound = [c for c in cmds if c.startswith("set_max_delay")]
+    assert len(bound) == 1 and "-datapath_only" in bound[0], bound
+    assert bound[0].endswith("-from $rr_rea_bscan_out"), bound[0]
+    pin_set = [c for c in cmds if c.startswith("set rr_rea_bscan_out ")]
+    assert len(pin_set) == 1, pin_set
+    pins = sorted(re.findall(r"u_bscane2/(\w+)", pin_set[0]))
     assert pins == ["CAPTURE", "SEL", "SHIFT", "TDI", "TMS", "UPDATE"], pins

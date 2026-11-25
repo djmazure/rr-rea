@@ -80,7 +80,12 @@ hierarchy can be pruned.
 reset it from a power-on reset the observed block cannot gate. On AMD the
 package ships `constraints/rr_rea_scoped.xdc` (TCK clock plus
 `set_max_delay -datapath_only` at half the faster period on every
-synchronizer first stage), so the consumer adds no REA timing constraints. On
+synchronizer first stage), so the consumer adds no REA timing constraints.
+With `rr_rea_xilinx7` it also ships `constraints/rr_rea_xilinx7_scoped.xdc`:
+on 7-series it bounds the BSCANE2 outputs, and on UltraScale+, since 1.15.3,
+it moves the TCK clock to BSCANE2 `INTERNAL_TCK`, without which the rr
+no_clock gates refuse the build (REA-P2.34). Do not add your own clock on
+BSCANE2 `TCK` or `tck_i`: on UltraScale+ it cuts that clock off again. On
 Intel, since 1.7.0, `constraints/rr_rea_scoped.sdc` does the same
 (`altera_reserved_tck` clock plus `set_net_delay` at half the faster period;
 REA-P2.12). On Microchip, since 1.9.0, `constraints/rr_rea_scoped_microchip.sdc`

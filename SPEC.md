@@ -801,8 +801,10 @@ does not use them. `TCK`/`TMS`/`TDI` are the global JTAG passthroughs, so they
 carry the whole scan, IR loads included; `tap_tdo` is only this core's
 response. BSCANE2 `TMS` is connected for the mirror, which makes it an
 unclocked primitive-output startpoint like `CAPTURE`/`SHIFT`/`UPDATE`/`SEL`/
-`TDI`; `constraints/rr_rea_xilinx7_scoped.xdc` bounds all six at half the TCK
-period. A consumer that samples the mirrors on its own clock owns that
+`TDI` on 7-series; `constraints/rr_rea_xilinx7_scoped.xdc` bounds all six at
+half the TCK period there. On UltraScale+ they are timed by the JTAG clock on
+BSCANE2 `INTERNAL_TCK` instead (REA-P2.34, see "Which pin carries the JTAG
+clock" below). A consumer that samples the mirrors on its own clock owns that
 crossing and constrains it in its own XDC.
 
 ## Clock-domain crossings (REA-P2.10)
@@ -853,6 +855,37 @@ timing constraints. The file:
   synchronizer first stage (`*u_cdc_*/s1_reg*`) equal to half the faster of
   the TCK and sample periods. The bound is computed in the XDC from the live
   clock on `sample_clk_i`, never a literal.
+
+**Which pin carries the JTAG clock (REA-P2.34).** `rr_rea_xilinx7` adds
+`constraints/rr_rea_xilinx7_scoped.xdc` (`read_xdc -ref rr_rea_xilinx7`, listed
+after `rr_rea_scoped.xdc` in `ip.yml`). Vivado models BSCANE2 differently per
+family, so the file picks by the cell's `IS_SEQUENTIAL` property:
+
+| Family | BSCANE2 in Vivado | JTAG clock source pin | BSCANE2 outputs (`CAPTURE` `SHIFT` `UPDATE` `SEL` `TDI` `TMS`) |
+|---|---|---|---|
+| 7-series | not sequential; no `INTERNAL_TCK` pin | `u_top/tck_i` (driven by BSCANE2 `TCK`), from `rr_rea_scoped.xdc` | unclocked startpoints: `set_max_delay -datapath_only` at half the TCK period (REA-P2.19) |
+| UltraScale+ | sequential; outputs are clock-to-Q arcs of the hidden pin `INTERNAL_TCK`, and `INTERNAL_TCK` -> `TCK` is combinational | BSCANE2 `INTERNAL_TCK`: the tck_i clock re-declared there, same name and period | timed by that clock: fall launch, rise capture, half the TCK period |
+
+On UltraScale+ the re-declaration overwrites the `tck_i` clock, so there is
+one JTAG clock and it propagates `INTERNAL_TCK` -> `TCK` -> BUFG -> `tck_i`.
+Before 1.15.3 `INTERNAL_TCK` had no clock: `check_timing no_clock` listed it,
+the paths from the BSCANE2 into the `tck_i` registers were untimed, and the
+rr no_clock gates (RTL-P2.1731 after synthesis, RTL-P2.1382 after route)
+refused every UltraScale+ REA build. The REA-P2.19 bound is not applied there:
+on a pin that is not a startpoint it raised CRITICAL WARNING [Constraints
+18-515] six times and cut each path into a datapath-only segment. A second
+clock of the same period on `INTERNAL_TCK` is not a fix either: Vivado rates
+the pair "No Common Clock", Timed (unsafe). Measured with Vivado 2024.1 on the
+routed kv260 (xck26) and zybo_z7_20 (xc7z020) rea_source_demo checkpoints,
+2026-11-25.
+
+Each command takes its objects from an `expr` ternary, `{}` on the family it
+does not apply to, and is `-quiet` only so that `{}` is a no-op (Vivado
+refuses an empty object list with [Vivado 12-4739]). The `get_pins` in the
+branch that applies is not `-quiet`, so a pin missing on that family still
+raises [Vivado 12-508]. A consumer constraint that creates its own clock on
+BSCANE2 `TCK` or on `tck_i` cuts the `INTERNAL_TCK` clock off again on
+UltraScale+; leave the JTAG clock to these files.
 
 **Quartus (REA-P2.12).** `constraints/rr_rea_scoped.sdc` is the Intel/Altera
 twin, declared in `ip.yml` `build.sources.sdc`. Quartus has no `read_xdc -ref`,
