@@ -682,11 +682,16 @@ configuration:
   `STATUS = 0`, `CAPTURE_EPOCH = 0`, every register a `G_RESET_*` would load at
   its pre-P2.32 reset value, and the reset trigger pattern does not fire the
   core (REA-REQ-977, `test_rea_arm_at_reset_false_ignores_reset_generics_p2_32`).
-- **Host side is not in this package.** Today `rr ila capture` always arms the
-  core, which discards a boot capture. The `rr ila` debug-descriptor key for
-  these generics and a capture mode that reads the frozen window without
-  re-arming are routertl RTL-P2.2187, which depends on this change. Until it
-  lands, read a boot capture with register reads only (no `CTRL` write).
+- **Host side is not in this package, and it is not done.** Two REA-P2.33
+  completion criteria are host work in routertl, tracked as RTL-P2.2187: a
+  debug-yml key for `G_ARM_AT_RESET` and the `G_RESET_*` generics (`rr schema`),
+  and an `rr ila` report of a capture armed at startup, with a capture mode that
+  reads the frozen window without re-arming. Neither exists. Checked against
+  routertl `d31a3ea14` on 2026-11-25: `rr schema` has no such key, `sdk/` never
+  names `STATUS[10]` / `armed_at_reset` or `VERSION` `0x52454113`, and
+  `rr ila capture` always arms the core, which discards a boot capture. Until
+  RTL-P2.2187 lands, read a boot capture with register reads only (no `CTRL`
+  write).
 - **Discovery.** Runtime feature tier `VERSION` is `0x52454113` (v0.19,
   `rea_regbank.yml` `0.15.0`, `ip.yml` `1.15.0`; the REA-REQ-980 refusal
   since `ip.yml` `1.15.2`).
