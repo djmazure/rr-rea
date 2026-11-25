@@ -37,8 +37,11 @@ This repository is the public home of the `routertl/rea` package on
   fill while the reset-armed capture is waiting or holding its window, and the
   boot capture reads `CAPTURE_EPOCH` 1. On every vendor wrapper. The `rr ila`
   side (descriptor key, read without re-arm) is routertl RTL-P2.2187; until it
-  lands, `rr ila capture` re-arms and discards a boot capture. See `SPEC.md`
-  "Boot-time reset-armed capture".
+  lands, `rr ila capture` re-arms and discards a boot capture. Since ip 1.15.2
+  (REA-P2.33) a build whose reset trigger fires on every sample (the all-zero
+  `G_RESET_*` defaults are one) fails elaboration, and a boot capture is proven
+  readable through `rr_rea_axi4lite` with AXI reads only, also when the PS held
+  the AXI reset during the boot. See `SPEC.md` "Boot-time reset-armed capture".
 - **Storage qualification** (v0.11, `G_QUAL_CONDS > 0`): store a sample only
   when a qualifier holds, so a 4096-deep window holds 4096 bus *events* spread
   over seconds instead of 82 us of idle cycles at 50 MHz. The qualifier uses

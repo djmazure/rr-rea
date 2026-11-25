@@ -36,8 +36,9 @@
 -- regbank does.
 --
 -- See requirements.yml REA-REQ-100..106, REA-REQ-950..959,
--- REA-REQ-972..974 (REA-P2.28 host force-trigger) and REA-REQ-977..978
--- (REA-P2.32 boot-time reset-armed capture) for the test contract.
+-- REA-REQ-972..974 (REA-P2.28 host force-trigger), REA-REQ-977..978
+-- (REA-P2.32 boot-time reset-armed capture) and REA-REQ-980 (REA-P2.33: no
+-- reset arm on a trigger that fires on every sample) for the test contract.
 
 library ieee;
     use ieee.std_logic_1164.all;
@@ -808,6 +809,63 @@ architecture rtl of rr_rea_capture_fsm is
     constant C_CEILING_GUARD : natural range 0 to 0 :=
         boolean'pos(G_SAMPLE_W > C_MAX_SAMPLE_W);
 
+    -- REA-P2.33 / REA-REQ-980 — no reset arm on an unconfigured trigger.
+    -- G_ARM_AT_RESET arms with no host involved, so the G_RESET_* generics are
+    -- the whole trigger. An EQ compare on an empty mask matches every sample,
+    -- and the G_RESET_* defaults (all 0) are exactly that: such a build would
+    -- trigger on the first sample after sample_rst_i and freeze a window of
+    -- reset, never the boot event. Refused with the same static range error as
+    -- C_CEILING_GUARD. Legacy path: TRIG_MODE bit[2] = 0, op EQ, mask (inside
+    -- G_SAMPLE_W) 0. Array path: bit[2] = 1, slot 0 valid, op EQ, 0-bit field
+    -- (no valid slot never fires, so it waits for trigger_i, which is legal).
+    -- ext_en with ext_and makes the external pin the deciding term: legal.
+    -- Decoded from the generics with integer arithmetic only: nvc 1.19 does
+    -- not range-check, at elaboration, a guard whose value comes through the
+    -- function-built C_RESET_* vectors (measured: the build elaborated and
+    -- only the assert below fired, at run time).
+    -- TRIG_MODE[7:4] is the single comparator's op (trig_op below). A natural
+    -- generic holds bits [30:0], so a mask is empty inside G_SAMPLE_W when its
+    -- low min(G_SAMPLE_W, 31) bits are 0.
+    constant C_TRIG_MODE_OP_LSB : natural := 4;
+    constant C_OP_SPAN          : natural := 2 ** C_TRIG_OP_WIDTH;
+    constant C_NATURAL_BITS     : natural := 31;
+    constant C_COND_BYTE_SPAN   : natural := 2 ** 8;
+    constant C_COND_LSB_HI_SPAN : natural := 2 ** 3;
+    constant C_RESET_MODE_ARRAY : boolean :=
+        (G_RESET_TRIG_MODE / 2 ** C_TRIG_MODE_BIT_ARRAY_EN) mod 2 = 1;
+    constant C_RESET_MODE_EXT_AND : boolean :=
+        (G_RESET_TRIG_MODE / 2 ** C_TRIG_MODE_BIT_EXT_EN) mod 2 = 1
+        and (G_RESET_TRIG_MODE / 2 ** C_TRIG_MODE_BIT_EXT_AND) mod 2 = 1;
+    constant C_RESET_MASK_EMPTY : boolean :=
+        (G_SAMPLE_W >= C_NATURAL_BITS and G_RESET_TRIG_MASK = 0)
+        or (G_SAMPLE_W < C_NATURAL_BITS
+            and G_RESET_TRIG_MASK
+                mod 2 ** minimum(G_SAMPLE_W, C_NATURAL_BITS - 1) = 0);
+    -- COND_CFG slot 0: [27:24] op, [23:16] width, [30:28] & [15:8] lsb.
+    constant C_RESET_COND_LSB : natural :=
+        (G_RESET_COND_CFG / 2 ** C_COND_LSB_LSB) mod C_COND_BYTE_SPAN
+        + C_COND_BYTE_SPAN
+          * ((G_RESET_COND_CFG / 2 ** C_COND_LSB_HI_LSB) mod C_COND_LSB_HI_SPAN);
+    constant C_RESET_COND_EMPTY : boolean :=
+        (G_RESET_COND_CFG / 2 ** C_COND_WIDTH_LSB) mod C_COND_BYTE_SPAN = 0
+        or C_RESET_COND_LSB >= G_SAMPLE_W;
+    constant C_RESET_LEGACY_ALWAYS : boolean :=
+        not C_RESET_MODE_ARRAY
+        and (G_RESET_TRIG_MODE / 2 ** C_TRIG_MODE_OP_LSB) mod C_OP_SPAN
+            = C_TRIG_OP_EQ
+        and C_RESET_MASK_EMPTY;
+    constant C_RESET_ARRAY_ALWAYS : boolean :=
+        C_RESET_MODE_ARRAY
+        and G_RESET_COND_CFG > 0
+        and (G_RESET_COND_CFG / 2 ** C_COND_OP_LSB) mod C_OP_SPAN = C_TRIG_OP_EQ
+        and C_RESET_COND_EMPTY;
+    constant C_RESET_TRIG_ALWAYS : boolean :=
+        G_ARM_AT_RESET
+        and (C_RESET_LEGACY_ALWAYS or C_RESET_ARRAY_ALWAYS)
+        and not C_RESET_MODE_EXT_AND;
+    constant C_RESET_TRIG_GUARD : natural range 0 to 0 :=
+        boolean'pos(C_RESET_TRIG_ALWAYS);
+
 begin
 
     assert C_SAMPLE_W_OK
@@ -815,6 +873,14 @@ begin
              & "ceiling in rr_rea_pkg or cap the probe (RTL-P2.876/P2.895). "
              & "NB this friendly assert is a WARNING to vendor synth; the "
              & "C_CEILING_GUARD constant hard-fails elaboration in all tools."
+        severity failure;
+
+    assert not C_RESET_TRIG_ALWAYS
+        report "rr_rea: G_ARM_AT_RESET with a reset trigger that fires on every "
+             & "sample (EQ on an empty mask; the G_RESET_* defaults are one). "
+             & "Set G_RESET_TRIG_MASK / G_RESET_COND_CFG to the boot event "
+             & "(REA-P2.33, REA-REQ-980). The C_RESET_TRIG_GUARD constant "
+             & "hard-fails elaboration in all tools."
         severity failure;
 
     -- ── Per-stage views (combinational slices of flat vectors) ──

@@ -15,9 +15,21 @@
 # THREE INDEPENDENT VERSION SURFACES — they do NOT have to agree, and briefly
 # agreeing on 0.9.0 (RTL-P2.1106) was a coincidence of values, not a contract:
 #
-#   version: below        the PACKAGE version the registry pins   -> 1.15.1
+#   version: below        the PACKAGE version the registry pins   -> 1.15.2
 #   rea_regbank.yml       the REGISTER MAP version                -> 0.15.0
 #   C_REA_VERSION         the on-chip RUNTIME FEATURE TIER        -> 0x52454113
+#
+# 1.15.2 (REA-P2.33) is a PATCH: elaboration of a G_ARM_AT_RESET build now
+# FAILS when its reset trigger fires on every sample (EQ on an empty mask,
+# legacy or comparator slot 0, unless the external pin is ANDed in), which the
+# all-zero G_RESET_* defaults are. 1.15.0 accepted such a build; it triggers on
+# the first sample after sample_rst_i and freezes a window of reset, never the
+# boot event (REA-REQ-980, C_RESET_TRIG_GUARD in rr_rea_capture_fsm, a static
+# range error no vendor tool can downgrade). Every build with a configured reset
+# trigger, and every G_ARM_AT_RESET = false build, elaborates unchanged. Also
+# covered now: a boot capture read back with AXI4-Lite reads only through
+# rr_rea_axi4lite, while the PS held aresetn low or had not started the AXI
+# clock during the boot (REA-REQ-979). Register map and runtime tier unchanged.
 #
 # 1.15.1 (RTL-P2.2439) is a PATCH, comment and test only: the two Libero CDC
 # bounds in rr_rea_scoped_microchip.sdc keep `-from [get_cells {*}]`, the only
@@ -316,7 +328,7 @@
 
 name: rea
 namespace: routertl
-version: 1.15.1
+version: 1.15.2
 description: RouteRTL Embedded Analyzer JTAG logic analyzer IP.
 license: MIT
 library: rr_rea

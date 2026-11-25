@@ -13,6 +13,10 @@
 --
 -- reg_wr_en_probe_o is brought out purely so a monitor can count register-bus
 -- write strobes (REA-REQ-907). It is an observation point, never a control.
+--
+-- REA-P2.33: G_ARM_AT_RESET and the G_RESET_* generics pass straight through
+-- to rr_rea_top, so a boot-time capture can be read back over AXI4-Lite. The
+-- defaults (false / 0) leave the RTL-P3.931 tests' DUT unchanged.
 
 library ieee;
     use ieee.std_logic_1164.all;
@@ -24,7 +28,16 @@ entity rr_rea_axi_harness is
         G_TIMESTAMP_W : natural  := 0;
         G_NUM_CHAN    : positive := 1;
         G_TRIG_CONDS  : positive := 1;
-        G_NUM_SOURCE  : positive := 1
+        G_NUM_SOURCE  : positive := 1;
+        G_ARM_AT_RESET     : boolean := false;
+        G_RESET_PRETRIG    : natural := 0;
+        G_RESET_POSTTRIG   : natural := 0;
+        G_RESET_TRIG_MODE  : natural := 0;
+        G_RESET_TRIG_VALUE : natural := 0;
+        G_RESET_TRIG_MASK  : natural := 0;
+        G_RESET_DECIM      : natural := 0;
+        G_RESET_COND_CFG   : natural := 0;
+        G_RESET_COND_VAL   : natural := 0
     );
     port (
         -- AXI4-Lite slave
@@ -55,6 +68,7 @@ entity rr_rea_axi_harness is
         probe_i      : in  std_logic_vector(G_SAMPLE_W - 1 downto 0);
         trigger_o    : out std_logic;
         source_o     : out std_logic_vector(G_NUM_SOURCE - 1 downto 0);
+        trigger_pulse_o : out std_logic;
 
         -- TAP stubs — driven by the test to prove they are INERT (REA-REQ-901)
         arst_i     : in  std_logic;
@@ -122,7 +136,16 @@ begin
             G_NUM_CHAN    => G_NUM_CHAN,
             G_TRIG_CONDS  => G_TRIG_CONDS,
             G_NUM_SOURCE  => G_NUM_SOURCE,
-            G_REG_IFACE   => "external"
+            G_REG_IFACE   => "external",
+            G_ARM_AT_RESET     => G_ARM_AT_RESET,
+            G_RESET_PRETRIG    => G_RESET_PRETRIG,
+            G_RESET_POSTTRIG   => G_RESET_POSTTRIG,
+            G_RESET_TRIG_MODE  => G_RESET_TRIG_MODE,
+            G_RESET_TRIG_VALUE => G_RESET_TRIG_VALUE,
+            G_RESET_TRIG_MASK  => G_RESET_TRIG_MASK,
+            G_RESET_DECIM      => G_RESET_DECIM,
+            G_RESET_COND_CFG   => G_RESET_COND_CFG,
+            G_RESET_COND_VAL   => G_RESET_COND_VAL
         )
         port map (
             sample_clk_i => sample_clk_i,
@@ -130,6 +153,7 @@ begin
             probe_i      => probe_i,
             source_o     => source_o,
             trigger_o    => trigger_o,
+            trigger_pulse_o => trigger_pulse_o,
             arst_i       => arst_i,
             tck_i        => tck_i,
             tdi_i        => tdi_i,

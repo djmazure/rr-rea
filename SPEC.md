@@ -654,6 +654,30 @@ configuration:
   `CTRL[0]` re-arm clears `STATUS[10]` and transitions the core to normal
   host-controlled operation; after `CTRL[1]` the next selftest fill is
   accepted (REA-REQ-978).
+- **An unconfigured reset trigger is refused at elaboration** (REA-P2.33,
+  REA-REQ-980). The `G_RESET_*` generics are the whole trigger of a reset-armed
+  core, and their defaults (all 0) are an EQ compare on an empty mask, which
+  matches every sample: such a core would trigger on the first sample after
+  `sample_rst_i` and freeze a window of reset, never the boot event.
+  `rr_rea_capture_fsm` (so `rr_rea_top` and every wrapper) fails elaboration
+  through the static range constant `C_RESET_TRIG_GUARD`, plus a readable
+  assert, when `G_ARM_AT_RESET = true` and either `TRIG_MODE` bit[2] = 0,
+  `TRIG_MODE[7:4]` = EQ and the `G_RESET_TRIG_MASK` bits inside `G_SAMPLE_W`
+  are all 0, or bit[2] = 1 with comparator slot 0 valid, op EQ and a 0-bit
+  field (or a field LSB at or above `G_SAMPLE_W`). With `TRIG_MODE` bit[3] and
+  bit[8] (external pin, AND) the pin decides, and the build is legal. A non-EQ
+  op on an empty mask never fires and is also legal: the core waits for
+  `trigger_i`. Set `G_RESET_TRIG_MASK` (or `G_RESET_COND_CFG`) to the boot
+  event.
+- **Readable through the AXI4-Lite door.** With `G_REG_IFACE = "external"`
+  behind `rr_rea_axi4lite`, a boot capture that completes while the PS holds
+  `aresetn` low, or before it starts the AXI clock, is read after the release
+  with AXI reads only: `STATUS` triggered | done | crc_valid | armed_at_reset,
+  the `G_RESET_*` geometry and trigger registers, `CAPTURE_EPOCH` 1, the
+  window, and a `CRC_SAMPLE` that matches the buffer (REA-REQ-979,
+  `test_rea_arm_at_reset_axi4lite_p2_33`). `crc_valid` reads 0 until the capture's CRC
+  sweep ends: 432 sample cycles after `done` at `G_DEPTH` 64 with a 32-bit
+  timestamp plane (measured).
 - **`G_ARM_AT_RESET = false` ignores every `G_RESET_*`**, even non-zero ones:
   `STATUS = 0`, `CAPTURE_EPOCH = 0`, every register a `G_RESET_*` would load at
   its pre-P2.32 reset value, and the reset trigger pattern does not fire the
@@ -664,7 +688,8 @@ configuration:
   re-arming are routertl RTL-P2.2187, which depends on this change. Until it
   lands, read a boot capture with register reads only (no `CTRL` write).
 - **Discovery.** Runtime feature tier `VERSION` is `0x52454113` (v0.19,
-  `rea_regbank.yml` `0.15.0`, `ip.yml` `1.15.0`).
+  `rea_regbank.yml` `0.15.0`, `ip.yml` `1.15.0`; the REA-REQ-980 refusal
+  since `ip.yml` `1.15.2`).
 
 ### Write-side source (`SOURCE` 0x3C, RTL-P2.837)
 
