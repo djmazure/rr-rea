@@ -4,7 +4,7 @@
 Facts verified against `d7b7d3b` on 2026-10-20.
 
 <!-- rr:fdd:generated:begin -->
-<!-- rr:fdd:inputs sha256:3cef250024c352fa -->
+<!-- rr:fdd:inputs sha256:2fcb421105fe6244 -->
 <!-- rr:fdd:projection v3 -->
 > Machine-owned block — scaffolded by `rr fdd init`, refreshed by
 > `rr fdd generate`. Do not edit inside the markers;
@@ -433,13 +433,15 @@ Requirement-to-test mapping: each `REA-REQ-N` is tagged with `@requires` in a te
 | Budgets | `tests/test_resource_budget_points_t3_1.py`, `tests/test_fmax_floor_points_t3_3.py` |
 | Identity and package | `tests/test_version_magic_single_source.py`, `tests/test_features_bitmap_p1_1.py`, `tests/test_package_source_set_p3_14.py` |
 | Register and readback | `tests/test_rea_decim_p2_23.py`, `tests/test_axi_subword_p2_6.py`, `tests/test_axis_window_gating_p2_5.py`, `tests/test_window_blob_layout_p2_4.py`, `tests/test_xilinx7_tap_mirror_p2_22.py` |
-| Documents and contract | `tests/test_support_matrix_p3_9.py`, `tests/test_requirements_delegations_p3_16.py`, `tests/test_sim_guard_collection_import_mode_p3_12.py`, `tests/test_fdd_p2_25.py`, `tests/test_regbank_valid_rea_t2_7.py`, `tests/test_regbank_artefacts_in_sync_rea_p3_17.py` |
+| Documents and contract | `tests/test_support_matrix_p3_9.py`, `tests/test_requirements_delegations_p3_16.py`, `tests/test_sim_guard_collection_import_mode_p3_12.py`, `tests/test_qual_elab_guard_no_nvc_t3_4.py`, `tests/test_fdd_p2_25.py`, `tests/test_regbank_valid_rea_t2_7.py`, `tests/test_regbank_artefacts_in_sync_rea_p3_17.py` |
 
 `tests/test_fdd_p2_25.py` runs `rr fdd check --strict --full`, checks that every repository path cited in this document exists, and checks the generics table against the `rr_rea_top` entity.
 
 `tests/test_regbank_valid_rea_t2_7.py` runs `rr regbank validate` on `rea_regbank.yml` and shows, with a mutant, that an unquoted flow-mapping description is rejected.
 
 `tests/test_regbank_artefacts_in_sync_rea_p3_17.py` runs `rr regbank diff --only vhdl_template`, the artefact this repository owns, and shows with two mutants that a hand-edited constant and an unregenerated register are reported as drift. The `python_host` artefact is owned by the RouteRTL SDK and is not checked here.
+
+`tests/test_qual_elab_guard_no_nvc_t3_4.py` runs the `rr_rea_top` elaboration guards (`test_rea_qual_elab_guard_p2_7.py`, `test_rea_seq_elab_guard_p3_7.py`, `test_rea_arm_at_reset_unconfigured_guard_p2_33.py`) with `nvc` removed from `PATH`, once per distinct `ghdl` installed on the host with that `ghdl` first on `PATH` (GHDL 1.0 included), and requires all 24 elaboration checks to pass with none skipped. It also requires the same files to fail, not skip, when neither `nvc` nor `ghdl` is present, and runs `ghdl --synth` of `rr_rea_top` in a default and a decimated reset-armed build under every host `ghdl`.
 
 ### Formal harnesses (`verif/`)
 

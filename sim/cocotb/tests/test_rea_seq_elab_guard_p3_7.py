@@ -27,12 +27,11 @@ if _tb not in _sys.path:
 del _tb
 
 from sdk.cocotb_helpers import requires  # noqa: E402
-from test_rea_qual_elab_guard_p2_7 import _elaborate, needs_nvc  # noqa: E402
+from test_rea_qual_elab_guard_p2_7 import _elaborate  # noqa: E402
 
 _BASE = {"G_SAMPLE_W": 40, "G_DEPTH": 16}
 
 
-@needs_nvc
 @requires("REA-REQ-967")
 def test_rea_req_967_five_stages_fail_elaboration():
     result = _elaborate({**_BASE, "G_TRIG_STAGES": 5})
@@ -44,7 +43,6 @@ def test_rea_req_967_five_stages_fail_elaboration():
         f"G_TRIG_STAGES=5 failed, but not through C_TRIG_STAGES_GUARD:\n{out}")
 
 
-@needs_nvc
 @requires("REA-REQ-967")
 @pytest.mark.parametrize("stages", [0, 1, 2, 3, 4])
 def test_rea_req_967_every_legal_depth_elaborates(stages):

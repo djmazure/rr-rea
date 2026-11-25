@@ -578,8 +578,10 @@ architecture rtl of rr_rea_capture_fsm is
         rea_expand_slot0_values(
             G_ARM_AT_RESET and G_QUAL_CONDS > 0, C_QUAL_SLOTS,
             G_SAMPLE_W, G_RESET_QUAL_CFG, G_RESET_QUAL_VAL);
+    -- REA-T3.4: use not (... = 0) so GHDL 1.0 --synth folds EQ_UNS_NAT instead
+    -- of crashing on unhandled static NE_UNS_NAT (/= 0).
     constant C_RESET_EXACT_COUNT : boolean :=
-        G_ARM_AT_RESET and (C_RESET_QUAL_EN = '1' or C_RESET_DECIM_RATIO /= 0);
+        G_ARM_AT_RESET and (C_RESET_QUAL_EN = '1' or not (C_RESET_DECIM_RATIO = 0));
     constant C_RESET_THR : unsigned(C_PTR_W downto 0) :=
         resize(C_RESET_POSTTRIG, C_PTR_W + 1);
     constant C_RESET_PF_THR_M1 : unsigned(C_PTR_W downto 0) :=

@@ -15,9 +15,20 @@
 # THREE INDEPENDENT VERSION SURFACES — they do NOT have to agree, and briefly
 # agreeing on 0.9.0 (RTL-P2.1106) was a coincidence of values, not a contract:
 #
-#   version: below        the PACKAGE version the registry pins   -> 1.15.3
+#   version: below        the PACKAGE version the registry pins   -> 1.15.4
 #   rea_regbank.yml       the REGISTER MAP version                -> 0.15.0
 #   C_REA_VERSION         the on-chip RUNTIME FEATURE TIER        -> 0x52454113
+#
+# 1.15.4 (REA-T3.4) is a PATCH: GHDL 1.0 (Ubuntu 22.04's ghdl) `--synth`
+# elaborates rr_rea_top again. Since 1.15.0 two synthesis-time constants
+# compared an unsigned with `/= 0` (rea_reset_pf_thr_m1 in rr_rea_pkg,
+# C_RESET_EXACT_COUNT in rr_rea_capture_fsm); GHDL 1.0 has no static fold for
+# that operator (unhandled IIR_PREDEFINED_IEEE_NUMERIC_STD_NE_UNS_NAT) and
+# aborted on every legal build. Both now read `not (... = 0)`, the same value.
+# The rr_rea_top elaboration guards (REA-REQ-957/967/980) now run under
+# ghdl when nvc is absent instead of skipping, and fail when neither tool is
+# present.
+# No register-map, interface or runtime-tier change.
 #
 # 1.15.3 (REA-P2.34) is a PATCH, constraints only: on UltraScale+ the JTAG
 # clock is declared at BSCANE2 INTERNAL_TCK. Vivado models BSCANE2 there as a
@@ -341,7 +352,7 @@
 
 name: rea
 namespace: routertl
-version: 1.15.3
+version: 1.15.4
 description: RouteRTL Embedded Analyzer JTAG logic analyzer IP.
 license: MIT
 library: rr_rea

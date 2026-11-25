@@ -575,7 +575,9 @@ package body rr_rea_pkg is
     begin
         if exact_count then
             res_v := thr;
-        elsif thr /= 0 then
+        -- REA-T3.4: GHDL 1.0 --synth folds EQ_UNS_NAT (= 0) statically but
+        -- crashes in synth_static_dyadic_predefined on NE_UNS_NAT (/= 0).
+        elsif not (thr = 0) then
             res_v := thr - 1;
         end if;
         return res_v;

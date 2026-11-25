@@ -40,25 +40,33 @@ _SOURCES = [
 
 
 def _elaborate(generics: dict) -> subprocess.CompletedProcess:
+    nvc = shutil.which("nvc")
     with tempfile.TemporaryDirectory() as tmp:
-        work = f"--work={tmp}/work"
-        analyze = subprocess.run(
-            ["nvc", work, "--std=2008", "-a", *map(str, _SOURCES)],
-            capture_output=True, text=True, errors="replace")
-        assert analyze.returncode == 0, f"analyze failed: {analyze.stderr}"
+        if nvc is not None:
+            work = f"--work={tmp}/work"
+            analyze = subprocess.run(
+                [nvc, work, "--std=2008", "-a", *map(str, _SOURCES)],
+                capture_output=True, text=True, errors="replace")
+            assert analyze.returncode == 0, f"analyze failed: {analyze.stderr}"
+            return subprocess.run(
+                [nvc, work, "--std=2008", "-e", "rr_rea_top",
+                 *[f"-g{k}={v}" for k, v in generics.items()]],
+                capture_output=True, text=True, errors="replace")
+        ghdl = shutil.which("ghdl")
+        assert ghdl is not None, (
+            "neither nvc nor ghdl is on PATH — REA elaboration guards cannot run"
+        )
         return subprocess.run(
-            ["nvc", work, "--std=2008", "-e", "rr_rea_top",
-             *[f"-g{k}={v}" for k, v in generics.items()]],
+            [ghdl, "--synth", "--out=none", "-fcaret-diagnostics",
+             "--std=08", f"--workdir={tmp}",
+             *[f"-g{k}={v}" for k, v in generics.items()],
+             *map(str, _SOURCES), "-e", "rr_rea_top"],
             capture_output=True, text=True, errors="replace")
 
 
 _BASE = {"G_SAMPLE_W": 12, "G_DEPTH": 16}
 
-needs_nvc = pytest.mark.skipif(shutil.which("nvc") is None,
-                               reason="REA-T3.4: nvc not on PATH")
 
-
-@needs_nvc
 @requires("REA-REQ-957")
 @pytest.mark.parametrize("generics, guard", [
     ({"G_QUAL_CONDS": 2, "G_TIMESTAMP_W": 0}, "C_QUAL_TIMESTAMP_GUARD"),
@@ -75,7 +83,6 @@ def test_rea_req_957_illegal_qualifier_build_fails_elaboration(generics, guard):
         f"masking the guard:\n{out}")
 
 
-@needs_nvc
 @requires("REA-REQ-957")
 @pytest.mark.parametrize("generics", [
     {"G_QUAL_CONDS": 0, "G_TIMESTAMP_W": 0},   # no qualifier: timestamps optional
