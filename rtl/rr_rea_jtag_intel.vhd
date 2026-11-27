@@ -43,41 +43,45 @@
 library ieee;
     use ieee.std_logic_1164.all;
 
-entity rr_rea_intel is
+entity rr_rea_intel is  -- rr-lint-disable-line ESA-V-009 REA-P2.35 frozen entity name
+    -- Every generic keeps its G_ name (AGENTS.md naming; consumers map them
+    -- by name), so ESA-V-016 is waived on each line (REA-P2.35).
     generic (
-        G_SAMPLE_W    : positive := 12;
-        G_DEPTH       : positive := 4096;
-        G_TIMESTAMP_W : natural  := 32;
-        G_NUM_CHAN    : positive := 1;
-        G_NUM_SOURCE  : positive := 1;  -- RTL-P2.837 write-side source bits
-        G_CTRL_CHAIN  : positive := 1;  -- sld_instance_index (1-based)
+        G_SAMPLE_W    : positive := 12;  -- rr-lint-disable-line ESA-V-016
+        G_DEPTH       : positive := 4096;  -- rr-lint-disable-line ESA-V-016
+        G_TIMESTAMP_W : natural  := 32;  -- rr-lint-disable-line ESA-V-016
+        G_NUM_CHAN    : positive := 1;  -- rr-lint-disable-line ESA-V-016
+        -- RTL-P2.837: write-side source bits.
+        G_NUM_SOURCE  : positive := 1;  -- rr-lint-disable-line ESA-V-016
+        -- sld_instance_index of the node (1-based).
+        G_CTRL_CHAIN  : positive := 1;  -- rr-lint-disable-line ESA-V-016
         -- REA-P2.7: storage-qualifier slots, passed to rr_rea_top (0 = none;
         -- > 0 needs G_TIMESTAMP_W > 0 — REA-REQ-957).
-        G_QUAL_CONDS  : natural  := 0;
+        G_QUAL_CONDS  : natural  := 0;  -- rr-lint-disable-line ESA-V-016
         -- REA-P3.6: comparator-array slots, passed to rr_rea_top (default 4,
         -- rr_rea_top's own default, so existing builds are unchanged). The
         -- lean profile (SPEC "Lean profile") sets 1.
-        G_TRIG_CONDS  : positive := 4;
+        G_TRIG_CONDS  : positive := 4;  -- rr-lint-disable-line ESA-V-016
         -- REA-P3.7: trigger-sequencer depth 0..4, passed to rr_rea_top
         -- (default 0 = no sequencer, rr_rea_top's own default).
-        G_TRIG_STAGES : natural  := 0;
+        G_TRIG_STAGES : natural  := 0;  -- rr-lint-disable-line ESA-V-016
         -- REA-P2.20: opt-in 50-bit guarded DR, passed to rr_rea_top (default
         -- false = the frozen 49-bit protocol). For the RTL-P2.901 Arria 10
         -- readback fault; the host must read with the matching guard flag.
-        G_DR_GUARD    : boolean  := false;
+        G_DR_GUARD    : boolean  := false;  -- rr-lint-disable-line ESA-V-016
         -- REA-P2.32: boot-time reset-armed capture generics, passed to rr_rea_top.
-        G_ARM_AT_RESET     : boolean := false;
-        G_RESET_PRETRIG    : natural := 0;
-        G_RESET_POSTTRIG   : natural := 0;
-        G_RESET_TRIG_MODE  : natural := 0;
-        G_RESET_TRIG_VALUE : natural := 0;
-        G_RESET_TRIG_MASK  : natural := 0;
-        G_RESET_DECIM      : natural := 0;
-        G_RESET_COND_CFG   : natural := 0;
-        G_RESET_COND_VAL   : natural := 0;
-        G_RESET_QUAL_MODE  : natural := 0;
-        G_RESET_QUAL_CFG   : natural := 0;
-        G_RESET_QUAL_VAL   : natural := 0
+        G_ARM_AT_RESET     : boolean := false;  -- rr-lint-disable-line ESA-V-016
+        G_RESET_PRETRIG    : natural := 0;  -- rr-lint-disable-line ESA-V-016
+        G_RESET_POSTTRIG   : natural := 0;  -- rr-lint-disable-line ESA-V-016
+        G_RESET_TRIG_MODE  : natural := 0;  -- rr-lint-disable-line ESA-V-016
+        G_RESET_TRIG_VALUE : natural := 0;  -- rr-lint-disable-line ESA-V-016
+        G_RESET_TRIG_MASK  : natural := 0;  -- rr-lint-disable-line ESA-V-016
+        G_RESET_DECIM      : natural := 0;  -- rr-lint-disable-line ESA-V-016
+        G_RESET_COND_CFG   : natural := 0;  -- rr-lint-disable-line ESA-V-016
+        G_RESET_COND_VAL   : natural := 0;  -- rr-lint-disable-line ESA-V-016
+        G_RESET_QUAL_MODE  : natural := 0;  -- rr-lint-disable-line ESA-V-016
+        G_RESET_QUAL_CFG   : natural := 0;  -- rr-lint-disable-line ESA-V-016
+        G_RESET_QUAL_VAL   : natural := 0  -- rr-lint-disable-line ESA-V-016
     );
     port (
         sample_clk_i  : in  std_logic;
@@ -114,9 +118,9 @@ architecture rtl of rr_rea_intel is
     -- Intel Virtual JTAG megafunction, subset of its ports and parameters.
     component sld_virtual_jtag is
         generic (
-            sld_auto_instance_index : string  := "NO";
-            sld_instance_index      : integer := 0;
-            sld_ir_width            : integer := 1
+            sld_auto_instance_index : string  := "NO";  -- rr-lint-disable-line ESA-V-016 Intel name
+            sld_instance_index      : integer := 0;  -- rr-lint-disable-line ESA-V-016 Intel name
+            sld_ir_width            : integer := 1  -- rr-lint-disable-line ESA-V-016 Intel name
         );
         port (
             tck               : out std_logic;
