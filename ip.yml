@@ -27,9 +27,12 @@
 # G_CTRL_CHAIN, auto index off, 1-bit user IR) and the core instance label
 # u_top, so consumers and the host transports need no change. The file
 # carries only the MIT header; tests/test_provenance_clean_p2_35.py fails on
-# any third-party attribution outside the root CHANGELOG, on any rtl/ SPDX
-# expression other than exactly MIT, and on any line of the 1.15.4
-# architecture coming back (digests, not text). The file lints clean under
+# any third-party attribution in a tracked file's contents (outside the root
+# CHANGELOG / CHANGELOG.md, exact path) or in any tracked path, on any rtl/
+# SPDX expression other than exactly MIT, and on any declaration, association
+# or comment of the 1.15.4 architecture coming back, however re-spaced,
+# re-cased, re-wrapped or stripped of comments (VHDL-token digests, not
+# text). The file lints clean under
 # esa-vhdl-strict-provisional: the frozen entity name (ESA-V-009) and the
 # frozen G_ / Intel generic names (ESA-V-016) are waived per line, and the
 # u_top sel_i / arst_i ties are declared in contracts/rr_rea_intel/.
