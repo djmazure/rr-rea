@@ -1,0 +1,113 @@
+# rr_rea — rr_rea_axi4lite block contract (REA-P3.19), inherited by ../requirements.yml.
+#
+# Its REQs are observed at rr_rea_axi4lite's own ports: the unit bench
+# sim/cocotb/tests/test_rea_axi4lite_p3_931.py (through rr_rea_axi_harness) drives this entity as the DUT. They used to
+# sit flat in the rr_rea_top boundary contract, which mixed sub-block ports
+# into the IP boundary. REQ ids are unchanged, so every @requires tag still
+# resolves; `rr sim coverage-map` on the root reports them "[from
+# ./requirements/axi4lite.yml]". tests/test_contract_shape_p3_19.py checks the
+# port_contract and parameters below against the entity, and pins which REQs
+# live here.
+
+ip: rr_rea_axi4lite
+version: 0.1
+hdl_file: ../rtl/rr_rea_axi4lite.vhd
+
+port_contract:
+  slaves: []
+  masters: []
+  scalars:
+    - { name: awaddr_i, dir: in, width: "G_ADDR_W - 1 downto 0" }
+    - { name: awvalid_i, dir: in, width: "1" }
+    - { name: awready_o, dir: out, width: "1" }
+    - { name: wdata_i, dir: in, width: "31 downto 0" }
+    - { name: wstrb_i, dir: in, width: "3 downto 0" }
+    - { name: wvalid_i, dir: in, width: "1" }
+    - { name: wready_o, dir: out, width: "1" }
+    - { name: bresp_o, dir: out, width: "1 downto 0" }
+    - { name: bvalid_o, dir: out, width: "1" }
+    - { name: bready_i, dir: in, width: "1" }
+    - { name: araddr_i, dir: in, width: "G_ADDR_W - 1 downto 0" }
+    - { name: arvalid_i, dir: in, width: "1" }
+    - { name: arready_o, dir: out, width: "1" }
+    - { name: rdata_o, dir: out, width: "31 downto 0" }
+    - { name: rresp_o, dir: out, width: "1 downto 0" }
+    - { name: rvalid_o, dir: out, width: "1" }
+    - { name: rready_i, dir: in, width: "1" }
+    - { name: reg_wr_en_o, dir: out, width: "1" }
+    - { name: reg_rd_en_o, dir: out, width: "1" }
+    - { name: reg_addr_o, dir: out, width: "15 downto 0" }
+    - { name: reg_wdata_o, dir: out, width: "31 downto 0" }
+    - { name: reg_rdata_i, dir: in, width: "31 downto 0" }
+  clocks:
+    - { name: aclk_i }
+  resets:
+    - { name: aresetn_i, polarity: active_low }
+
+parameters:
+  - { name: G_ADDR_W, type: positive, default: 16 }
+
+functional_contract:
+  - id: REA-REQ-903
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "AXI4-Lite bridge" }]
+    desc: >-
+      rr_rea_axi4lite presents a compliant AXI4-Lite slave and drives the
+      rr_rea register bus. The low two address bits are ignored (masked to "00")
+      so narrow (byte and halfword) AXI reads to any byte offset within a 32-bit
+      register return the full register word on the corresponding byte lanes of
+      rdata_o (REA-P2.6). Sub-word writes (wstrb /= "1111") are dropped rather
+      than half-applied to side-effect or toggle registers. A write transaction
+      asserts reg_wr_en_o for exactly ONE cycle with reg_addr_o/reg_wdata_o held
+      stable across it, and a read returns the regbank's data for the addressed
+      register.
+
+  - id: REA-REQ-904
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "AXI4-Lite bridge" }]
+    desc: >-
+      The read response waits for the FULL registered read latency of the
+      addressed location before asserting rvalid, so rdata is the addressed
+      register's or capture cell's value and never its predecessor's. The
+      regbank's rd_data_o is registered (the RTL-P1.96 read-path pipelining)
+      — one edge — and the DATA_BASE window is one edge deeper (BRAM
+      synchronous read, then the registered paging mux) — two edges. A bridge
+      that returns data in the same cycle it presents the address returns
+      STALE data, and one that waits only the regbank's edge returns every
+      capture cell as the cell addressed BEFORE the read (REA-P2.4 found the
+      1.1.0 bridge doing exactly that: the whole window read as physical cell
+      0 over AXI). Both are the one-cell-lag class of defect that has cost
+      real bring-up time on two vendors; consecutive DATA_BASE reads over the
+      bridge must return distinct, correct cells.
+
+  - id: REA-REQ-905
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "AXI4-Lite bridge" }]
+    desc: >-
+      Full AXI4-Lite handshake independence: the bridge SHALL accept awvalid
+      and wvalid in either order, or simultaneously, and complete the write
+      only when BOTH have been accepted. A master that presents w before aw
+      (legal, and what several interconnects do under backpressure) must not
+      hang or write to a stale address.
+
+  - id: REA-REQ-906
+    kind: negative
+    spec: [{ doc: SPEC.md, clause: "AXI4-Lite bridge" }]
+    desc: >-
+      The bridge SHALL NOT assert bvalid or rvalid before the corresponding
+      transaction has actually been applied to the register bus, and SHALL hold
+      each response until its ready is seen. Responses are never dropped when a
+      master backpressures bready/rready — a dropped response deadlocks the
+      master, which on a debug bus means losing the ability to read out the
+      capture that was just taken.
+
+  - id: REA-REQ-907
+    kind: negative
+    spec: [{ doc: SPEC.md, clause: "AXI4-Lite bridge" }]
+    desc: >-
+      The bridge SHALL NOT issue a second register-bus operation while a prior
+      one is outstanding — one AXI transaction produces exactly one reg-bus
+      operation. Back-to-back writes with no idle cycle must not merge, and
+      must not double-pulse reg_wr_en_o (a double pulse on a toggle register
+      such as CTRL arm_toggle is a SILENT no-op: it arms and immediately
+      re-arms, and the capture never starts).

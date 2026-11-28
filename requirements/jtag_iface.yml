@@ -1,0 +1,64 @@
+# rr_rea — rr_rea_jtag_iface block contract (REA-P3.19), inherited by ../requirements.yml.
+#
+# Its REQs are observed at rr_rea_jtag_iface's own ports: the unit bench
+# sim/cocotb/tests/test_rea_jtag_iface.py drives this entity as the DUT. They used to
+# sit flat in the rr_rea_top boundary contract, which mixed sub-block ports
+# into the IP boundary. REQ ids are unchanged, so every @requires tag still
+# resolves; `rr sim coverage-map` on the root reports them "[from
+# ./requirements/jtag_iface.yml]". tests/test_contract_shape_p3_19.py checks the
+# port_contract and parameters below against the entity, and pins which REQs
+# live here.
+
+ip: rr_rea_jtag_iface
+version: 0.1
+hdl_file: ../rtl/rr_rea_jtag_iface.vhd
+
+port_contract:
+  slaves: []
+  masters: []
+  scalars:
+    - { name: tdi_i, dir: in, width: "1" }
+    - { name: tdo_o, dir: out, width: "1" }
+    - { name: capture_i, dir: in, width: "1" }
+    - { name: shift_en_i, dir: in, width: "1" }
+    - { name: update_i, dir: in, width: "1" }
+    - { name: sel_i, dir: in, width: "1" }
+    - { name: reg_clk_o, dir: out, width: "1" }
+    - { name: reg_rst_o, dir: out, width: "1" }
+    - { name: reg_wr_en_o, dir: out, width: "1" }
+    - { name: reg_rd_en_o, dir: out, width: "1" }
+    - { name: reg_addr_o, dir: out, width: "15 downto 0" }
+    - { name: reg_wdata_o, dir: out, width: "31 downto 0" }
+    - { name: reg_rdata_i, dir: in, width: "31 downto 0" }
+  clocks:
+    - { name: tck_i }
+  resets:
+    - { name: arst_i, polarity: active_high }
+
+parameters:
+  - { name: G_DR_GUARD, type: boolean, default: false }
+
+functional_contract:
+  # ── rr_rea_jtag_iface (BSCAN protocol decoder) ────────────────────
+  - id: REA-REQ-001
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Mocking BSCAN" }]
+    desc: >-
+      Single register write opcode produces exactly one reg_wr_en
+      pulse with reg_addr / reg_wdata carrying the values shifted in
+      via tdi.
+
+  - id: REA-REQ-002
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Mocking BSCAN" }]
+    desc: >-
+      Single register read opcode latches the addressed value and
+      shifts it out on TDO over the next 32 shift cycles.
+
+  - id: REA-REQ-003
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Mocking BSCAN" }]
+    desc: >-
+      N successive read scans each shift out their addressed reg_rdata
+      via tdo without losing or aliasing values — the prerequisite for
+      the host's read_block USER1 fallback path.

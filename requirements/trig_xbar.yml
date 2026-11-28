@@ -1,0 +1,41 @@
+# rr_rea — rr_rea_trig_xbar block contract (REA-P3.19), inherited by ../requirements.yml.
+#
+# Its REQs are observed at rr_rea_trig_xbar's own ports: the unit bench
+# sim/cocotb/tests/test_rea_trig_xbar.py drives this entity as the DUT. They used to
+# sit flat in the rr_rea_top boundary contract, which mixed sub-block ports
+# into the IP boundary. REQ ids are unchanged, so every @requires tag still
+# resolves; `rr sim coverage-map` on the root reports them "[from
+# ./requirements/trig_xbar.yml]". tests/test_contract_shape_p3_19.py checks the
+# port_contract and parameters below against the entity, and pins which REQs
+# live here.
+
+ip: rr_rea_trig_xbar
+version: 0.1
+hdl_file: ../rtl/rr_rea_trig_xbar.vhd
+
+port_contract:
+  slaves: []
+  masters: []
+  scalars:
+    - { name: toggle_a_i, dir: in, width: "1" }
+    - { name: pulse_a_o, dir: out, width: "1" }
+    - { name: toggle_b_i, dir: in, width: "1" }
+    - { name: pulse_b_o, dir: out, width: "1" }
+  clocks:
+    - { name: clk_a_i }
+    - { name: clk_b_i }
+  resets:
+    - { name: rst_a_i, polarity: active_high }
+    - { name: rst_b_i, polarity: active_high }
+
+parameters: []
+
+functional_contract:
+  # ── rr_rea_trig_xbar (cross-domain crossbar, v0.2) ────────────────
+  - id: REA-REQ-402
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "v0.2 — Cross-domain trigger crossbar (rr_rea_trig_xbar)" }]
+    desc: >-
+      A toggle on toggle_a_in produces exactly one pulse_b_out on
+      clk_b within ≤4 dst-clock cycles, and vice versa for the
+      reverse direction (toggle_b_in → pulse_a_out).

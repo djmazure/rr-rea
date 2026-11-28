@@ -1,0 +1,37 @@
+# rr_rea — rr_rea_sync_word block contract (REA-P3.19), inherited by ../requirements.yml.
+#
+# Its REQs are observed at rr_rea_sync_word's own ports: the unit bench
+# sim/cocotb/tests/test_rea_cdc.py drives this entity as the DUT. They used to
+# sit flat in the rr_rea_top boundary contract, which mixed sub-block ports
+# into the IP boundary. REQ ids are unchanged, so every @requires tag still
+# resolves; `rr sim coverage-map` on the root reports them "[from
+# ./requirements/cdc_sync_word.yml]". tests/test_contract_shape_p3_19.py checks the
+# port_contract and parameters below against the entity, and pins which REQs
+# live here.
+
+ip: rr_rea_sync_word
+version: 0.1
+hdl_file: ../rtl/rr_rea_cdc.vhd
+
+port_contract:
+  slaves: []
+  masters: []
+  scalars:
+    - { name: din_i, dir: in, width: "G_WIDTH - 1 downto 0" }
+    - { name: dout_o, dir: out, width: "G_WIDTH - 1 downto 0" }
+  clocks:
+    - { name: dst_clk_i }
+  resets: []
+
+parameters:
+  - { name: G_WIDTH, type: positive, default: 32 }
+
+functional_contract:
+  # ── rr_rea_cdc (clock-domain crossings) ───────────────────────────
+  - id: REA-REQ-020
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Module hierarchy" }]
+    desc: >-
+      Slow-changing config word toggled mid-cycle on the source clock
+      settles on the destination clock within ≤2 dest-clock cycles
+      with no metastable glitch.

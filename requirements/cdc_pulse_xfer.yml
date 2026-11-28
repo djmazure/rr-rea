@@ -1,0 +1,35 @@
+# rr_rea — rr_rea_pulse_xfer block contract (REA-P3.19), inherited by ../requirements.yml.
+#
+# Its REQs are observed at rr_rea_pulse_xfer's own ports: the unit bench
+# sim/cocotb/tests/test_rea_cdc.py drives this entity as the DUT. They used to
+# sit flat in the rr_rea_top boundary contract, which mixed sub-block ports
+# into the IP boundary. REQ ids are unchanged, so every @requires tag still
+# resolves; `rr sim coverage-map` on the root reports them "[from
+# ./requirements/cdc_pulse_xfer.yml]". tests/test_contract_shape_p3_19.py checks the
+# port_contract and parameters below against the entity, and pins which REQs
+# live here.
+
+ip: rr_rea_pulse_xfer
+version: 0.1
+hdl_file: ../rtl/rr_rea_cdc.vhd
+
+port_contract:
+  slaves: []
+  masters: []
+  scalars:
+    - { name: src_toggle_i, dir: in,  width: "1" }
+    - { name: dst_pulse_o,  dir: out, width: "1" }
+  clocks:
+    - { name: dst_clk_i }
+  resets:
+    - { name: dst_rst_i, polarity: active_high }
+
+parameters: []
+
+functional_contract:
+  - id: REA-REQ-021
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Module hierarchy" }]
+    desc: >-
+      Toggle-pulse-encoded src_pulse event of N src_clk cycles produces
+      exactly one dst_pulse on dst_clk.

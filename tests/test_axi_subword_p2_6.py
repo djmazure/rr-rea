@@ -24,7 +24,12 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 AXI_VHD = (REPO / "rtl" / "rr_rea_axi4lite.vhd").read_text()
 SPEC_MD = (REPO / "SPEC.md").read_text()
-REQS_YML = (REPO / "requirements.yml").read_text()
+# REA-P3.19: the bridge REQs (REA-REQ-903..907) moved into the block contract
+# requirements/axi4lite.yml, which requirements.yml inherits, so the contract
+# text is the root plus its block contracts.
+REQS_YML = "\n".join(
+    p.read_text() for p in [REPO / "requirements.yml",
+                            *sorted((REPO / "requirements").glob("*.yml"))])
 
 
 def _strip_vhdl_comments(text: str) -> str:
@@ -98,4 +103,4 @@ def test_axi_header_corrected():
 def test_spec_and_requirements_cite_p2_6():
     """Contract documents must record REA-P2.6 requirements."""
     assert "REA-P2.6" in SPEC_MD, "SPEC.md must cite REA-P2.6"
-    assert "REA-P2.6" in REQS_YML, "requirements.yml must cite REA-P2.6"
+    assert "REA-P2.6" in REQS_YML, "requirements.yml or its block contracts must cite REA-P2.6"

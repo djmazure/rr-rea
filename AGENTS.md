@@ -134,6 +134,13 @@ The existing RTL is the reference — match it. Salient conventions:
   Internal constants `C_`-prefixed. Registered signals `_r`-suffixed.
 - Every design unit's header comment cites its `requirements.yml` REQ IDs
   (`REA-REQ-N`). Contract-first: extend `requirements.yml` before the RTL.
+- **Where a REQ goes (REA-P3.19).** A REQ observed at a sub-block's own ports,
+  and tested only on that block or a harness of it, goes in that block's
+  `requirements/<block>.yml`, which the root inherits. A REQ observed at
+  `rr_rea_top` goes in `requirements.yml`. When a port or generic of
+  `rr_rea_top` or of a block changes, update that contract's `port_contract`
+  and `parameters` in the same change: `tests/test_contract_shape_p3_19.py`
+  fails until you do.
 - **Register addresses are single-sourced in `rea_regbank.yml`.** The
   `C_REGBANK_ADDR_*` constants in `rr_rea_pkg.vhd` live in a generated
   `REGBANK_ADDRESSES` marker block — regen via `rr regbank generate`, never

@@ -1,0 +1,245 @@
+# rr_rea — rr_rea_capture_fsm block contract (REA-P3.19), inherited by ../requirements.yml.
+#
+# Its REQs are observed at rr_rea_capture_fsm's own ports: the unit bench
+# sim/cocotb/tests/test_rea_capture_fsm*.py drives this entity as the DUT. They used to
+# sit flat in the rr_rea_top boundary contract, which mixed sub-block ports
+# into the IP boundary. REQ ids are unchanged, so every @requires tag still
+# resolves; `rr sim coverage-map` on the root reports them "[from
+# ./requirements/capture_fsm.yml]". tests/test_contract_shape_p3_19.py checks the
+# port_contract and parameters below against the entity, and pins which REQs
+# live here.
+
+ip: rr_rea_capture_fsm
+version: 0.1
+hdl_file: ../rtl/rr_rea_capture_fsm.vhd
+
+port_contract:
+  slaves: []
+  masters: []
+  scalars:
+    - { name: probe_i, dir: in, width: "G_SAMPLE_W - 1 downto 0" }
+    - { name: arm_pulse_i, dir: in, width: "1" }
+    - { name: reset_pulse_i, dir: in, width: "1" }
+    - { name: trigger_i, dir: in, width: "1" }
+    - { name: force_i, dir: in, width: "1" }
+    - { name: pretrig_len_i, dir: in, width: "clog2(G_DEPTH) - 1 downto 0" }
+    - { name: posttrig_len_i, dir: in, width: "clog2(G_DEPTH) - 1 downto 0" }
+    - { name: trig_value_i, dir: in, width: "G_SAMPLE_W - 1 downto 0" }
+    - { name: trig_mask_i, dir: in, width: "G_SAMPLE_W - 1 downto 0" }
+    - { name: trig_mode_i, dir: in, width: "7 downto 0" }
+    - { name: decim_ratio_i, dir: in, width: "23 downto 0" }
+    - { name: seq_enable_i, dir: in, width: "1" }
+    - { name: seq_values_i, dir: in, width: "G_TRIG_STAGES * G_SAMPLE_W - 1 downto 0" }
+    - { name: seq_masks_i, dir: in, width: "G_TRIG_STAGES * G_SAMPLE_W - 1 downto 0" }
+    - { name: seq_counts_i, dir: in, width: "G_TRIG_STAGES * 16 - 1 downto 0" }
+    - { name: array_enable_i, dir: in, width: "1" }
+    - { name: cond_values_i, dir: in, width: "G_TRIG_CONDS * G_SAMPLE_W - 1 downto 0" }
+    - { name: cond_masks_i, dir: in, width: "G_TRIG_CONDS * G_SAMPLE_W - 1 downto 0" }
+    - { name: cond_ops_i, dir: in, width: "G_TRIG_CONDS * 4 - 1 downto 0" }
+    - { name: cond_valid_i, dir: in, width: "G_TRIG_CONDS - 1 downto 0" }
+    - { name: ext_trigger_i, dir: in, width: "1" }
+    - { name: ext_enable_i, dir: in, width: "1" }
+    - { name: ext_and_i, dir: in, width: "1" }
+    - { name: qual_enable_i, dir: in, width: "1" }
+    - { name: qual_or_i, dir: in, width: "1" }
+    - { name: qual_values_i, dir: in, width: "max_nat(1, G_QUAL_CONDS) * G_SAMPLE_W - 1 downto 0" }
+    - { name: qual_masks_i, dir: in, width: "max_nat(1, G_QUAL_CONDS) * G_SAMPLE_W - 1 downto 0" }
+    - { name: qual_ops_i, dir: in, width: "max_nat(1, G_QUAL_CONDS) * 4 - 1 downto 0" }
+    - { name: qual_valid_i, dir: in, width: "max_nat(1, G_QUAL_CONDS) - 1 downto 0" }
+    - { name: armed_o, dir: out, width: "1" }
+    - { name: triggered_o, dir: out, width: "1" }
+    - { name: done_o, dir: out, width: "1" }
+    - { name: overflow_o, dir: out, width: "1" }
+    - { name: forced_o, dir: out, width: "1" }
+    - { name: armed_at_reset_o, dir: out, width: "1" }
+    - { name: trigger_o, dir: out, width: "1" }
+    - { name: dpram_we_o, dir: out, width: "1" }
+    - { name: dpram_addr_o, dir: out, width: "clog2(G_DEPTH) - 1 downto 0" }
+    - { name: dpram_din_o, dir: out, width: "G_SAMPLE_W - 1 downto 0" }
+    - { name: wr_ptr_o, dir: out, width: "clog2(G_DEPTH) - 1 downto 0" }
+    - { name: trig_ptr_o, dir: out, width: "clog2(G_DEPTH) - 1 downto 0" }
+    - { name: start_ptr_o, dir: out, width: "clog2(G_DEPTH) - 1 downto 0" }
+    - { name: pretrig_valid_o, dir: out, width: "clog2(G_DEPTH) downto 0" }
+  clocks:
+    - { name: sample_clk_i }
+  resets:
+    - { name: sample_rst_i, polarity: active_high }
+
+parameters:
+  - { name: G_SAMPLE_W, type: positive, default: 12 }
+  - { name: G_DEPTH, type: positive, default: 4096 }
+  - { name: G_TRIG_STAGES, type: positive, default: 1 }
+  - { name: G_TRIG_CONDS, type: positive, default: 4 }
+  - { name: G_QUAL_CONDS, type: natural, default: 0 }
+  - { name: G_ARM_AT_RESET, type: boolean, default: false }
+  - { name: G_RESET_PRETRIG, type: natural, default: 0 }
+  - { name: G_RESET_POSTTRIG, type: natural, default: 0 }
+  - { name: G_RESET_TRIG_MODE, type: natural, default: 0 }
+  - { name: G_RESET_TRIG_VALUE, type: natural, default: 0 }
+  - { name: G_RESET_TRIG_MASK, type: natural, default: 0 }
+  - { name: G_RESET_DECIM, type: natural, default: 0 }
+  - { name: G_RESET_COND_CFG, type: natural, default: 0 }
+  - { name: G_RESET_COND_VAL, type: natural, default: 0 }
+  - { name: G_RESET_QUAL_MODE, type: natural, default: 0 }
+  - { name: G_RESET_QUAL_CFG, type: natural, default: 0 }
+  - { name: G_RESET_QUAL_VAL, type: natural, default: 0 }
+
+functional_contract:
+  - id: REA-REQ-100
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      wr_ptr advances every sample_clk cycle from reset deassertion,
+      with armed=0. Sliding-window contract.
+
+  - id: REA-REQ-101
+    kind: negative
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      arm_pulse does NOT reset wr_ptr; the buffer's pre-arm context
+      is preserved across arm. Pins the architectural fix vs the reference ELA.
+
+  - id: REA-REQ-102
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      When triggered asserts, trig_ptr_out captures wr_ptr_out at
+      that same cycle (no off-by-N).
+
+  - id: REA-REQ-103
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      dpram_addr at the cycle dpram_we is high carries the trigger
+      sample value (probe_in & trig_mask) == (trig_value & trig_mask).
+
+  - id: REA-REQ-104
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      When done asserts, start_ptr_out == (trig_ptr_out - pretrig)
+      mod DEPTH.
+
+  - id: REA-REQ-105
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      Reading DEPTH samples (snooped via dpram_we / dpram_addr /
+      dpram_din) starting at start_ptr_out yields a time-monotonic
+      sequence with no gaps.
+
+  - id: REA-REQ-106
+    kind: negative
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      When the design has been running ≥ DEPTH cycles before arm,
+      the captured window contains zero uninit-BRAM cells (no
+      phantom zeros).
+
+  - id: REA-REQ-107
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      On arm_pulse, overflow SHALL assert exactly when PRETRIG +
+      max(POSTTRIG, TRIG_LATENCY) is greater than or equal to DEPTH, and SHALL
+      clear for a subsequent legal arm or reset_pulse. The TRIG_LATENCY samples
+      stored while the trigger pipeline catches up land past the trigger cell
+      whatever POSTTRIG says, so a capture spans PRETRIG + max(POSTTRIG,
+      TRIG_LATENCY) + 1 ring cells; a larger request would overwrite its own
+      oldest pre-trigger cells (REA-T2.6). Below the bound every cell of the
+      window SHALL be this capture's. STATUS[3] mirrors this generated FSM flag
+      through the sample-to-JTAG CDC.
+
+  # ── rr_rea_capture_fsm (cross-domain trigger, v0.2) ───────────────
+  - id: REA-REQ-400
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "v0.2 — Cross-domain trigger crossbar (rr_rea_trig_xbar)" }]
+    desc: >-
+      An external trigger_in pulse on sample_clk fires the capture
+      exactly like a local trigger_hit — triggered_r asserts and
+      trig_ptr_r captures wr_ptr_r at the same cycle.
+
+  - id: REA-REQ-401
+    kind: negative
+    spec: [{ doc: SPEC.md, clause: "v0.2 — Cross-domain trigger crossbar (rr_rea_trig_xbar)" }]
+    desc: >-
+      An external trigger_in pulse must NOT drive trigger_out_r
+      (otherwise N coupled REA cores ping-pong forever). Only a
+      local trigger_hit drives trigger_out_r.
+
+  # ── rr_rea_capture_fsm (decimation, v0.3) ─────────────────────────
+  - id: REA-REQ-500
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Out of scope (parked)" }]
+    desc: >-
+      With decim_ratio_in=0, dpram_we fires every cycle (matches
+      v0.1/v0.2 — no decimation). Sliding-window contract intact.
+
+  - id: REA-REQ-501
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Out of scope (parked)" }]
+    desc: >-
+      With decim_ratio_in=N (N>0), dpram_we asserts on exactly one
+      cycle per (N+1) sample-clock cycles. wr_ptr advances on each
+      asserted cycle. post_count counts STORED samples (so the
+      post-trigger window is posttrig_len_in stored cells regardless
+      of decimation).
+
+  # ── rr_rea_capture_fsm (comparator op modes, RTL-P3.644/645/646) ──
+  # Single-comparator (legacy) path gains an op nibble in TRIG_MODE[7:4].
+  # op=0 (EQ) is the historical masked-equality behaviour (no regression).
+  - id: REA-REQ-610
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Mixed-op AND comparator array (`TRIG_MODE` bit[2], RTL-P3.647)" }]
+    desc: >-
+      With trig_mode_in op=RISE (0x4), `triggered` fires on the cycle a
+      masked probe_in bit transitions 0->1 relative to the previous sample
+      (any bit under trig_mask_in). It does NOT fire on a steady-high
+      probe held across cycles (only the transition edge fires).
+
+  - id: REA-REQ-611
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Mixed-op AND comparator array (`TRIG_MODE` bit[2], RTL-P3.647)" }]
+    desc: >-
+      With trig_mode_in op=FALL (0x5), `triggered` fires on a masked
+      probe_in bit transitioning 1->0. It does NOT fire on a rising edge
+      nor on a steady-low probe.
+
+  - id: REA-REQ-620
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Mixed-op AND comparator array (`TRIG_MODE` bit[2], RTL-P3.647)" }]
+    desc: >-
+      With trig_mode_in op=LT (0x2), `triggered` fires when the masked
+      probe_in (unsigned) is strictly less than the masked trig_value_in.
+      It does NOT fire on equality nor on greater-than.
+
+  - id: REA-REQ-621
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Mixed-op AND comparator array (`TRIG_MODE` bit[2], RTL-P3.647)" }]
+    desc: >-
+      With trig_mode_in op=GT (0x3), `triggered` fires when the masked
+      probe_in (unsigned) is strictly greater than the masked trig_value_in.
+      It does NOT fire on equality nor on less-than.
+
+  - id: REA-REQ-630
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Mixed-op AND comparator array (`TRIG_MODE` bit[2], RTL-P3.647)" }]
+    desc: >-
+      With trig_mode_in op=NE (0x1), `triggered` fires when the masked
+      probe_in differs from the masked trig_value_in in ANY bit (multi-bit
+      inequality). It does NOT fire when the masked fields are equal.
+
+  # ── rr_rea_capture_fsm (decimated window completeness, REA-T2.4) ──
+  - id: REA-REQ-960
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Decimation (DECIM)" }]
+    desc: >-
+      With DECIM=N>0, in every trigger phase, the capture window read back
+      from `start_ptr_o` for PRETRIG+POSTTRIG+1 cells SHALL be the samples
+      this capture stored: the trigger cell (the first sample stored at or
+      after the trigger sample), the PRETRIG samples stored before it and the
+      POSTTRIG samples stored after it. `done_o` SHALL NOT rise before the
+      last post-trigger cell is written, so no cell holds a value from an
+      earlier capture. `pretrig_valid_o` SHALL count the samples STORED after
+      the arm and before the trigger cell (capped at PRETRIG), not that
+      count minus the trigger pipeline's cycle latency.

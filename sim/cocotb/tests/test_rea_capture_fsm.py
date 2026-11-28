@@ -136,13 +136,19 @@ async def test_rea_req_100_wr_ptr_free_runs_unarmed(dut):
 
     snapshots: list[int] = []
     for _ in range(20):
+        await ReadOnly()
         snapshots.append(int(dut.wr_ptr_o.value))
         await RisingEdge(dut.sample_clk_i)
 
-    # wr_ptr should have advanced by exactly 20 (no skipped cycles,
-    # no stalls). Hard-coded expected sequence per ROUTERTL-002.
-    expected = list(range(snapshots[0], snapshots[0] + 20))
-    expected = [v & 0xFFF for v in expected]
+    # REA-P3.19 (ROUTERTL-002): the expected sequence is a literal from the
+    # stimulus, never seeded from the DUT's own first snapshot. wr_ptr is 0
+    # while sample_rst_i is high (async reset), and _reset lets exactly ONE
+    # rising edge pass after the deassertion, so the post-edge value is 1, then
+    # one more per edge: 1..20. Seeding from snapshots[0] (the old form) passed
+    # a DUT whose wr_ptr came out of reset at any value, or did not move until
+    # some later edge.
+    expected = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+                11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     assert snapshots == expected, (
         f"REA-REQ-100 failed: wr_ptr did NOT free-run.\n"
         f"  observed:  {snapshots}\n"
@@ -322,11 +328,24 @@ async def test_rea_req_104_start_ptr_arithmetic(dut):
 
     trig_ptr = int(dut.trig_ptr_o.value)
     start_ptr = int(dut.start_ptr_o.value)
-    expected = (trig_ptr - PRETRIG) & 0xFFF
-    assert start_ptr == expected, (
+    # REA-P3.19 (ROUTERTL-002): both pointers are literals from the stimulus,
+    # never computed from dut.trig_ptr_o. wr_ptr leaves reset at 0, _reset
+    # lets 1 edge pass, the warm-up 100 more and the arm pulse 1 more, so the
+    # first sample evaluated while armed (probe_i always matches) is stored at
+    # pointer 102 = 0x066. start_ptr is then (0x066 - 32) mod 4096 = 0x046.
+    # The old form, expected = trig_ptr_o - PRETRIG, passed a DUT that moved
+    # trig_ptr and start_ptr together off the trigger sample.
+    EXPECTED_TRIG_PTR = 0x066
+    EXPECTED_START_PTR = 0x046
+    assert trig_ptr == EXPECTED_TRIG_PTR, (
+        f"REA-REQ-104 failed: trig_ptr=0x{trig_ptr:03x}, expected "
+        f"0x{EXPECTED_TRIG_PTR:03x} (the pointer the matching sample was "
+        f"stored at)"
+    )
+    assert start_ptr == EXPECTED_START_PTR, (
         f"REA-REQ-104 failed: start_ptr=0x{start_ptr:03x}, expected "
-        f"(trig_ptr=0x{trig_ptr:03x} - pretrig=0x{PRETRIG:03x}) mod 4096 = "
-        f"0x{expected:03x}"
+        f"(0x{EXPECTED_TRIG_PTR:03x} - pretrig=0x{PRETRIG:03x}) mod 4096 = "
+        f"0x{EXPECTED_START_PTR:03x}"
     )
 
     dut._log.info(

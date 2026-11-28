@@ -1,0 +1,57 @@
+# rr_rea — rr_rea_dpram block contract (REA-P3.19), inherited by ../requirements.yml.
+#
+# Its REQs are observed at rr_rea_dpram's own ports: the unit bench
+# sim/cocotb/tests/test_rea_dpram.py drives this entity as the DUT. They used to
+# sit flat in the rr_rea_top boundary contract, which mixed sub-block ports
+# into the IP boundary. REQ ids are unchanged, so every @requires tag still
+# resolves; `rr sim coverage-map` on the root reports them "[from
+# ./requirements/dpram.yml]". tests/test_contract_shape_p3_19.py checks the
+# port_contract and parameters below against the entity, and pins which REQs
+# live here.
+
+ip: rr_rea_dpram
+version: 0.1
+hdl_file: ../rtl/rr_rea_dpram.vhd
+
+port_contract:
+  slaves: []
+  masters: []
+  scalars:
+    - { name: we_a_i, dir: in, width: "1" }
+    - { name: addr_a_i, dir: in, width: "clog2(G_DEPTH) - 1 downto 0" }
+    - { name: din_a_i, dir: in, width: "G_WIDTH - 1 downto 0" }
+    - { name: dout_a_o, dir: out, width: "G_WIDTH - 1 downto 0" }
+    - { name: addr_b_i, dir: in, width: "clog2(G_DEPTH) - 1 downto 0" }
+    - { name: dout_b_o, dir: out, width: "G_WIDTH - 1 downto 0" }
+  clocks:
+    - { name: clk_a_i }
+    - { name: clk_b_i }
+  resets: []
+
+parameters:
+  - { name: G_WIDTH, type: positive, default: 12 }
+  - { name: G_DEPTH, type: positive, default: 4096 }
+
+functional_contract:
+  # ── rr_rea_dpram (sample + timestamp BRAM) ────────────────────────
+  - id: REA-REQ-200
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Module hierarchy" }]
+    desc: >-
+      Write/read same address (port A → port B) returns the same value
+      on the next clk_b cycle (synchronous read).
+
+  - id: REA-REQ-201
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Module hierarchy" }]
+    desc: >-
+      Concurrent write on port A and read on port B at DIFFERENT
+      addresses do not collide; port B sees previously-written data.
+
+  - id: REA-REQ-202
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Module hierarchy" }]
+    desc: >-
+      Generic WIDTH and DEPTH parameters drive the actual storage
+      shape (verified by writing/reading at addr=DEPTH-1 and
+      din=2^WIDTH-1).

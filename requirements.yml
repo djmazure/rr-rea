@@ -13,6 +13,97 @@ ip: rr_rea_top
 version: 0.1
 hdl_file: rtl/rr_rea_top.vhd
 
+# REA-P3.19: per-block contracts. A REQ moved into requirements/<block>.yml
+# when it states the behaviour of that sub-block at the sub-block's own ports
+# and that block's unit bench (or a harness built around it) tags it. A
+# top-level bench may tag it as well: REA-REQ-401 is also proven between two
+# rr_rea_top cores, and REA-REQ-904 through the rr_rea_top dual-door harness.
+# Block REQs that stay here, and why: REA-REQ-108 (armed-window trigger) is
+# proven only on rr_rea_top; REA-REQ-410..413 (board-pin trigger) are stated in
+# TRIG_MODE bits and the rr_rea_top pin, not capture FSM ports; REA-REQ-900..902
+# and 908 constrain rr_rea_top's G_REG_IFACE door and lean profile, not the
+# bridge; the rr_rea_regbank REQs (010..024) are tested on rr_rea_top as well
+# as on the regbank, and the audit did not list that block.
+inherit:
+  - ./requirements/dpram.yml
+  - ./requirements/jtag_iface.yml
+  - ./requirements/cdc_sync_word.yml
+  - ./requirements/cdc_pulse_xfer.yml
+  - ./requirements/capture_fsm.yml
+  - ./requirements/trig_xbar.yml
+  - ./requirements/axi4lite.yml
+
+# REA-P3.19: the boundary of rr_rea_top, as its entity declares it today.
+# tests/test_contract_shape_p3_19.py runs `rr sim contract-check
+# --fail-undeclared` on it and compares `parameters` with the entity's
+# generics, so a port or generic added, removed or retyped in the RTL without
+# this block fails the structural suite. The TAP ports (tck_i .. sel_i) and the
+# reg_* / m_axis_* ports exist in every elaboration: G_REG_IFACE and
+# G_AXIS_WINDOW select which ones are live (SPEC "External register-bus port"),
+# they do not remove ports. m_axis_* is declared as scalars, not an axi-stream
+# master bundle, because the bundle form names flat ports <prefix>_tvalid with
+# no _o/_i suffix and these ports carry one (contract-check would then report
+# the bundle as missing from the HDL and the four ports as undeclared).
+port_contract:
+  slaves: []
+  masters: []
+  scalars:
+    - { name: probe_i,         dir: in,  width: "G_SAMPLE_W - 1 downto 0" }
+    - { name: source_o,        dir: out, width: "G_NUM_SOURCE - 1 downto 0" }
+    - { name: ext_trigger_i,   dir: in,  width: "1" }
+    - { name: trigger_i,       dir: in,  width: "1" }
+    - { name: trigger_o,       dir: out, width: "1" }
+    - { name: trigger_pulse_o, dir: out, width: "1" }
+    - { name: tdi_i,           dir: in,  width: "1" }
+    - { name: tdo_o,           dir: out, width: "1" }
+    - { name: capture_i,       dir: in,  width: "1" }
+    - { name: shift_en_i,      dir: in,  width: "1" }
+    - { name: update_i,        dir: in,  width: "1" }
+    - { name: sel_i,           dir: in,  width: "1" }
+    - { name: reg_wr_en_i,     dir: in,  width: "1" }
+    - { name: reg_rd_en_i,     dir: in,  width: "1" }
+    - { name: reg_addr_i,      dir: in,  width: "15 downto 0" }
+    - { name: reg_wdata_i,     dir: in,  width: "31 downto 0" }
+    - { name: reg_rdata_o,     dir: out, width: "31 downto 0" }
+    - { name: m_axis_tdata_o,  dir: out, width: "31 downto 0" }
+    - { name: m_axis_tvalid_o, dir: out, width: "1" }
+    - { name: m_axis_tready_i, dir: in,  width: "1" }
+    - { name: m_axis_tlast_o,  dir: out, width: "1" }
+  clocks:
+    - { name: sample_clk_i }
+    - { name: tck_i }
+    - { name: reg_clk_i }
+  resets:
+    - { name: sample_rst_i, polarity: active_high }
+    - { name: arst_i,       polarity: active_high }
+    - { name: reg_rst_i,    polarity: active_high }
+
+# REA-P3.19: every generic of rr_rea_top with its HDL default (same guard).
+parameters:
+  - { name: G_SAMPLE_W,         type: positive, default: 12 }
+  - { name: G_DEPTH,            type: positive, default: 4096 }
+  - { name: G_TIMESTAMP_W,      type: natural,  default: 32 }
+  - { name: G_NUM_CHAN,         type: positive, default: 1 }
+  - { name: G_TRIG_CONDS,       type: positive, default: 4 }
+  - { name: G_NUM_SOURCE,       type: positive, default: 1 }
+  - { name: G_REG_IFACE,        type: string,   default: "jtag" }
+  - { name: G_AXIS_WINDOW,      type: boolean,  default: false }
+  - { name: G_QUAL_CONDS,       type: natural,  default: 0 }
+  - { name: G_TRIG_STAGES,      type: natural,  default: 0 }
+  - { name: G_DR_GUARD,         type: boolean,  default: false }
+  - { name: G_ARM_AT_RESET,     type: boolean,  default: false }
+  - { name: G_RESET_PRETRIG,    type: natural,  default: 0 }
+  - { name: G_RESET_POSTTRIG,   type: natural,  default: 0 }
+  - { name: G_RESET_TRIG_MODE,  type: natural,  default: 0 }
+  - { name: G_RESET_TRIG_VALUE, type: natural,  default: 0 }
+  - { name: G_RESET_TRIG_MASK,  type: natural,  default: 0 }
+  - { name: G_RESET_DECIM,      type: natural,  default: 0 }
+  - { name: G_RESET_COND_CFG,   type: natural,  default: 0 }
+  - { name: G_RESET_COND_VAL,   type: natural,  default: 0 }
+  - { name: G_RESET_QUAL_MODE,  type: natural,  default: 0 }
+  - { name: G_RESET_QUAL_CFG,   type: natural,  default: 0 }
+  - { name: G_RESET_QUAL_VAL,   type: natural,  default: 0 }
+
 # REA-P2.9 / REA-T3.1: resource budgets, one per build point (RTL-P2.1374).
 # rr judges technical.resources at synth and impl (RTL-P2.1351), so ONE flat cap
 # judged every util target against the default elaboration's budget:
@@ -74,49 +165,6 @@ technical:
     on_infeasible: fail-loud
 
 functional_contract:
-
-  # ── rr_rea_dpram (sample + timestamp BRAM) ────────────────────────
-  - id: REA-REQ-200
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Module hierarchy" }]
-    desc: >-
-      Write/read same address (port A → port B) returns the same value
-      on the next clk_b cycle (synchronous read).
-  - id: REA-REQ-201
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Module hierarchy" }]
-    desc: >-
-      Concurrent write on port A and read on port B at DIFFERENT
-      addresses do not collide; port B sees previously-written data.
-  - id: REA-REQ-202
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Module hierarchy" }]
-    desc: >-
-      Generic WIDTH and DEPTH parameters drive the actual storage
-      shape (verified by writing/reading at addr=DEPTH-1 and
-      din=2^WIDTH-1).
-
-  # ── rr_rea_jtag_iface (BSCAN protocol decoder) ────────────────────
-  - id: REA-REQ-001
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Mocking BSCAN" }]
-    desc: >-
-      Single register write opcode produces exactly one reg_wr_en
-      pulse with reg_addr / reg_wdata carrying the values shifted in
-      via tdi.
-  - id: REA-REQ-002
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Mocking BSCAN" }]
-    desc: >-
-      Single register read opcode latches the addressed value and
-      shifts it out on TDO over the next 32 shift cycles.
-  - id: REA-REQ-003
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Mocking BSCAN" }]
-    desc: >-
-      N successive read scans each shift out their addressed reg_rdata
-      via tdo without losing or aliasing values — the prerequisite for
-      the host's read_block USER1 fallback path.
 
   # ── rr_rea_regbank (memory-mapped register file) ──────────────────
   - id: REA-REQ-010
@@ -245,79 +293,8 @@ functional_contract:
       undefined out-of-ceiling silicon). The friendly assert also remains for a
       readable message. In-ceiling widths SHALL elaborate cleanly.
 
-  # ── rr_rea_cdc (clock-domain crossings) ───────────────────────────
-  - id: REA-REQ-020
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Module hierarchy" }]
-    desc: >-
-      Slow-changing config word toggled mid-cycle on the source clock
-      settles on the destination clock within ≤2 dest-clock cycles
-      with no metastable glitch.
-  - id: REA-REQ-021
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Module hierarchy" }]
-    desc: >-
-      Toggle-pulse-encoded src_pulse event of N src_clk cycles produces
-      exactly one dst_pulse on dst_clk.
-
   # ── rr_rea_capture_fsm (the heart) ────────────────────────────────
-  - id: REA-REQ-100
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
-    desc: >-
-      wr_ptr advances every sample_clk cycle from reset deassertion,
-      with armed=0. Sliding-window contract.
-  - id: REA-REQ-101
-    kind: negative
-    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
-    desc: >-
-      arm_pulse does NOT reset wr_ptr; the buffer's pre-arm context
-      is preserved across arm. Pins the architectural fix vs the reference ELA.
-  - id: REA-REQ-102
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
-    desc: >-
-      When triggered asserts, trig_ptr_out captures wr_ptr_out at
-      that same cycle (no off-by-N).
-  - id: REA-REQ-103
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
-    desc: >-
-      dpram_addr at the cycle dpram_we is high carries the trigger
-      sample value (probe_in & trig_mask) == (trig_value & trig_mask).
-  - id: REA-REQ-104
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
-    desc: >-
-      When done asserts, start_ptr_out == (trig_ptr_out - pretrig)
-      mod DEPTH.
-  - id: REA-REQ-105
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
-    desc: >-
-      Reading DEPTH samples (snooped via dpram_we / dpram_addr /
-      dpram_din) starting at start_ptr_out yields a time-monotonic
-      sequence with no gaps.
-  - id: REA-REQ-106
-    kind: negative
-    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
-    desc: >-
-      When the design has been running ≥ DEPTH cycles before arm,
-      the captured window contains zero uninit-BRAM cells (no
-      phantom zeros).
-  - id: REA-REQ-107
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
-    desc: >-
-      On arm_pulse, overflow SHALL assert exactly when PRETRIG +
-      max(POSTTRIG, TRIG_LATENCY) is greater than or equal to DEPTH, and SHALL
-      clear for a subsequent legal arm or reset_pulse. The TRIG_LATENCY samples
-      stored while the trigger pipeline catches up land past the trigger cell
-      whatever POSTTRIG says, so a capture spans PRETRIG + max(POSTTRIG,
-      TRIG_LATENCY) + 1 ring cells; a larger request would overwrite its own
-      oldest pre-trigger cells (REA-T2.6). Below the bound every cell of the
-      window SHALL be this capture's. STATUS[3] mirrors this generated FSM flag
-      through the sample-to-JTAG CDC.
+  # REA-REQ-100..107 are in requirements/capture_fsm.yml (REA-P3.19).
   - id: REA-REQ-108
     kind: behavioral
     spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
@@ -334,22 +311,6 @@ functional_contract:
       core that only sampled the condition at arm satisfied every one of them,
       and the shipped rea_source_demo documented a pre-trigger scenario that
       nothing had ever shown the hardware perform.
-
-  # ── rr_rea_capture_fsm (cross-domain trigger, v0.2) ───────────────
-  - id: REA-REQ-400
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "v0.2 — Cross-domain trigger crossbar (rr_rea_trig_xbar)" }]
-    desc: >-
-      An external trigger_in pulse on sample_clk fires the capture
-      exactly like a local trigger_hit — triggered_r asserts and
-      trig_ptr_r captures wr_ptr_r at the same cycle.
-  - id: REA-REQ-401
-    kind: negative
-    spec: [{ doc: SPEC.md, clause: "v0.2 — Cross-domain trigger crossbar (rr_rea_trig_xbar)" }]
-    desc: >-
-      An external trigger_in pulse must NOT drive trigger_out_r
-      (otherwise N coupled REA cores ping-pong forever). Only a
-      local trigger_hit drives trigger_out_r.
 
   # ── External board-pin trigger (RTL-P3.266) ───────────────────────
   # Distinct from the trig_xbar trigger_in pulse above (REA-REQ-400/401):
@@ -384,72 +345,6 @@ functional_contract:
       true local fire (comparator AND ext_trigger_in both held) — never on
       the comparator alone, which by itself does not fire (no premature
       ping-pong of coupled cores).
-
-  # ── rr_rea_trig_xbar (cross-domain crossbar, v0.2) ────────────────
-  - id: REA-REQ-402
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "v0.2 — Cross-domain trigger crossbar (rr_rea_trig_xbar)" }]
-    desc: >-
-      A toggle on toggle_a_in produces exactly one pulse_b_out on
-      clk_b within ≤4 dst-clock cycles, and vice versa for the
-      reverse direction (toggle_b_in → pulse_a_out).
-
-  # ── rr_rea_capture_fsm (decimation, v0.3) ─────────────────────────
-  - id: REA-REQ-500
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Out of scope (parked)" }]
-    desc: >-
-      With decim_ratio_in=0, dpram_we fires every cycle (matches
-      v0.1/v0.2 — no decimation). Sliding-window contract intact.
-  - id: REA-REQ-501
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Out of scope (parked)" }]
-    desc: >-
-      With decim_ratio_in=N (N>0), dpram_we asserts on exactly one
-      cycle per (N+1) sample-clock cycles. wr_ptr advances on each
-      asserted cycle. post_count counts STORED samples (so the
-      post-trigger window is posttrig_len_in stored cells regardless
-      of decimation).
-
-  # ── rr_rea_capture_fsm (comparator op modes, RTL-P3.644/645/646) ──
-  # Single-comparator (legacy) path gains an op nibble in TRIG_MODE[7:4].
-  # op=0 (EQ) is the historical masked-equality behaviour (no regression).
-  - id: REA-REQ-610
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Mixed-op AND comparator array (`TRIG_MODE` bit[2], RTL-P3.647)" }]
-    desc: >-
-      With trig_mode_in op=RISE (0x4), `triggered` fires on the cycle a
-      masked probe_in bit transitions 0->1 relative to the previous sample
-      (any bit under trig_mask_in). It does NOT fire on a steady-high
-      probe held across cycles (only the transition edge fires).
-  - id: REA-REQ-611
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Mixed-op AND comparator array (`TRIG_MODE` bit[2], RTL-P3.647)" }]
-    desc: >-
-      With trig_mode_in op=FALL (0x5), `triggered` fires on a masked
-      probe_in bit transitioning 1->0. It does NOT fire on a rising edge
-      nor on a steady-low probe.
-  - id: REA-REQ-620
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Mixed-op AND comparator array (`TRIG_MODE` bit[2], RTL-P3.647)" }]
-    desc: >-
-      With trig_mode_in op=LT (0x2), `triggered` fires when the masked
-      probe_in (unsigned) is strictly less than the masked trig_value_in.
-      It does NOT fire on equality nor on greater-than.
-  - id: REA-REQ-621
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Mixed-op AND comparator array (`TRIG_MODE` bit[2], RTL-P3.647)" }]
-    desc: >-
-      With trig_mode_in op=GT (0x3), `triggered` fires when the masked
-      probe_in (unsigned) is strictly greater than the masked trig_value_in.
-      It does NOT fire on equality nor on less-than.
-  - id: REA-REQ-630
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Mixed-op AND comparator array (`TRIG_MODE` bit[2], RTL-P3.647)" }]
-    desc: >-
-      With trig_mode_in op=NE (0x1), `triggered` fires when the masked
-      probe_in differs from the masked trig_value_in in ANY bit (multi-bit
-      inequality). It does NOT fire when the masked fields are equal.
 
   # ── rr_rea_trig_seq (multi-stage sequencer, v0.3) ─────────────────
   - id: REA-REQ-600
@@ -1023,69 +918,8 @@ functional_contract:
       accident, cannot disturb a JTAG-controlled core — the default
       configuration is byte-identical in behaviour to the pre-P3.931 core.
 
-  - id: REA-REQ-903
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "AXI4-Lite bridge" }]
-    desc: >-
-      rr_rea_axi4lite presents a compliant AXI4-Lite slave and drives the
-      rr_rea register bus. The low two address bits are ignored (masked to "00")
-      so narrow (byte and halfword) AXI reads to any byte offset within a 32-bit
-      register return the full register word on the corresponding byte lanes of
-      rdata_o (REA-P2.6). Sub-word writes (wstrb /= "1111") are dropped rather
-      than half-applied to side-effect or toggle registers. A write transaction
-      asserts reg_wr_en_o for exactly ONE cycle with reg_addr_o/reg_wdata_o held
-      stable across it, and a read returns the regbank's data for the addressed
-      register.
-
-  - id: REA-REQ-904
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "AXI4-Lite bridge" }]
-    desc: >-
-      The read response waits for the FULL registered read latency of the
-      addressed location before asserting rvalid, so rdata is the addressed
-      register's or capture cell's value and never its predecessor's. The
-      regbank's rd_data_o is registered (the RTL-P1.96 read-path pipelining)
-      — one edge — and the DATA_BASE window is one edge deeper (BRAM
-      synchronous read, then the registered paging mux) — two edges. A bridge
-      that returns data in the same cycle it presents the address returns
-      STALE data, and one that waits only the regbank's edge returns every
-      capture cell as the cell addressed BEFORE the read (REA-P2.4 found the
-      1.1.0 bridge doing exactly that: the whole window read as physical cell
-      0 over AXI). Both are the one-cell-lag class of defect that has cost
-      real bring-up time on two vendors; consecutive DATA_BASE reads over the
-      bridge must return distinct, correct cells.
-
-  - id: REA-REQ-905
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "AXI4-Lite bridge" }]
-    desc: >-
-      Full AXI4-Lite handshake independence: the bridge SHALL accept awvalid
-      and wvalid in either order, or simultaneously, and complete the write
-      only when BOTH have been accepted. A master that presents w before aw
-      (legal, and what several interconnects do under backpressure) must not
-      hang or write to a stale address.
-
-  - id: REA-REQ-906
-    kind: negative
-    spec: [{ doc: SPEC.md, clause: "AXI4-Lite bridge" }]
-    desc: >-
-      The bridge SHALL NOT assert bvalid or rvalid before the corresponding
-      transaction has actually been applied to the register bus, and SHALL hold
-      each response until its ready is seen. Responses are never dropped when a
-      master backpressures bready/rready — a dropped response deadlocks the
-      master, which on a debug bus means losing the ability to read out the
-      capture that was just taken.
-
-  - id: REA-REQ-907
-    kind: negative
-    spec: [{ doc: SPEC.md, clause: "AXI4-Lite bridge" }]
-    desc: >-
-      The bridge SHALL NOT issue a second register-bus operation while a prior
-      one is outstanding — one AXI transaction produces exactly one reg-bus
-      operation. Back-to-back writes with no idle cycle must not merge, and
-      must not double-pulse reg_wr_en_o (a double pulse on a toggle register
-      such as CTRL arm_toggle is a SILENT no-op: it arms and immediately
-      re-arms, and the capture never starts).
+  # REA-REQ-903..907 (the rr_rea_axi4lite bridge itself) are in
+  # requirements/axi4lite.yml (REA-P3.19).
 
   - id: REA-REQ-908
     kind: behavioral
@@ -1389,21 +1223,17 @@ functional_contract:
       capture is armed SHALL NOT change which samples that capture stores
       (`dpram_we_o` follows the configuration latched at arm).
 
-  # ── rr_rea_capture_fsm (decimated window completeness, REA-T2.4) ──
-  - id: REA-REQ-960
-    kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Decimation (DECIM)" }]
-    desc: >-
-      With DECIM=N>0, in every trigger phase, the capture window read back
-      from `start_ptr_o` for PRETRIG+POSTTRIG+1 cells SHALL be the samples
-      this capture stored: the trigger cell (the first sample stored at or
-      after the trigger sample), the PRETRIG samples stored before it and the
-      POSTTRIG samples stored after it. `done_o` SHALL NOT rise before the
-      last post-trigger cell is written, so no cell holds a value from an
-      earlier capture. `pretrig_valid_o` SHALL count the samples STORED after
-      the arm and before the trigger cell (capped at PRETRIG), not that
-      count minus the trigger pipeline's cycle latency.
   # ── rr_rea_regbank CDC sources (REA-P2.10) ────────────────────────
+  # REA-P3.19: the audit finding "REA-REQ-961 names internal signals"
+  # (contract audit 20261113T023001Z, low) is REJECTED, not fixed. 961 is
+  # kind: structural. Its subject is how rr_rea_top builds its own
+  # clock-domain crossings (Vivado CDC-10: a source-domain flop drives each
+  # synchronizer first stage, with no logic between), and no boundary port can
+  # show that. The register -> sample half already names rr_rea_regbank
+  # output ports (cond_*_o, qual_*_o). The other half names the one crossing
+  # source inside rr_rea_top, selftest_busy_sclk, which
+  # sim/cocotb/tests/test_rea_top_cdc_source_p2_10.py observes through the
+  # hierarchy. Rewording 961 in boundary ports would delete the property.
   - id: REA-REQ-961
     kind: structural
     spec: [{ doc: SPEC.md, clause: "Clock-domain crossings (REA-P2.10)" }]
