@@ -4,7 +4,7 @@
 Facts verified against `d7b7d3b` on 2026-10-20.
 
 <!-- rr:fdd:generated:begin -->
-<!-- rr:fdd:inputs sha256:d74b7dbf12fc374f -->
+<!-- rr:fdd:inputs sha256:8c962a4093e6d6ed -->
 <!-- rr:fdd:projection v3 -->
 > Machine-owned block — scaffolded by `rr fdd init`, refreshed by
 > `rr fdd generate`. Do not edit inside the markers;
@@ -437,7 +437,7 @@ Requirement-to-test mapping: each `REA-REQ-N` is tagged with `@requires` in a te
 |---|---|
 | Constraints | `tests/test_rea_scoped_xdc_p2_8.py`, `tests/test_rea_scoped_xdc_p3_13.py`, `tests/test_rea_scoped_sdc_p2_12.py`, `tests/test_rea_scoped_microchip_sdc_p2_13.py`, `tests/test_rea_microchip_sdc_from_scored_p2_2439.py`, `tests/test_rea_bscane2_bound_p2_19.py`, `tests/test_rea_bscane2_internal_tck_p2_34.py`, `tests/test_rea_sync_recognition_p3_8.py`, `tests/test_rea_cdc_waiver_p2_26.py`, `tests/test_rea_scoped_sdc_skew_p1_4.py` |
 | Budgets | `tests/test_resource_budget_points_t3_1.py`, `tests/test_fmax_floor_points_t3_3.py` |
-| Identity and package | `tests/test_version_magic_single_source.py`, `tests/test_features_bitmap_p1_1.py`, `tests/test_package_source_set_p3_14.py`, `tests/test_provenance_clean_p2_35.py` (no third-party attribution outside the root CHANGELOG, `rtl/` SPDX expression exactly MIT, no line of the replaced 1.15.4 Intel architecture) |
+| Identity and package | `tests/test_version_magic_single_source.py`, `tests/test_features_bitmap_p1_1.py`, `tests/test_package_source_set_p3_14.py`, `tests/test_provenance_clean_p2_35.py` (no third-party attribution outside the root CHANGELOG, `rtl/` SPDX expression exactly MIT, no line of the replaced 1.15.4 Intel architecture in any file that declares or implements `rr_rea_intel`; passes in a depth-one clone) |
 | Register and readback | `tests/test_rea_decim_p2_23.py`, `tests/test_axi_subword_p2_6.py`, `tests/test_axis_window_gating_p2_5.py`, `tests/test_window_blob_layout_p2_4.py`, `tests/test_xilinx7_tap_mirror_p2_22.py` |
 | Documents and contract | `tests/test_support_matrix_p3_9.py`, `tests/test_requirements_delegations_p3_16.py`, `tests/test_contract_shape_p3_19.py`, `tests/test_sim_guard_collection_import_mode_p3_12.py`, `tests/test_qual_elab_guard_no_nvc_t3_4.py`, `tests/test_fdd_p2_25.py`, `tests/test_regbank_valid_rea_t2_7.py`, `tests/test_regbank_artefacts_in_sync_rea_p3_17.py` |
 

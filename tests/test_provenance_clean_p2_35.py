@@ -14,25 +14,40 @@ attribution and the old code from coming back:
   history;
 * every rtl/*.vhd carries exactly one SPDX licence expression, and that whole
   expression is ``MIT``, and names no Apache licence;
-* the architecture of rr_rea_intel shares no code fragment or comment with
-  the 1.15.4 architecture except the ones both must have (fingerprints
-  below). A fragment is a VHDL token sequence (one declaration, one
-  association element, one statement), so re-spacing, re-casing, re-indenting,
-  joining or splitting lines, or deleting the comments does not hide a
-  restored line.
+* no tracked VHDL file that declares rr_rea_intel, or an architecture or a
+  configuration of it, shares a code fragment or a comment with the 1.15.4
+  architecture except the ones every wrapper must have (fingerprints below).
+  The whole file is compared, so a second architecture, a configuration or a
+  copy in another file is seen as well as the first architecture. A fragment
+  is a VHDL token sequence (one declaration, one association element, one
+  statement), so re-spacing, re-casing, re-indenting, joining or splitting
+  lines, or deleting the comments does not hide a restored line.
 
-The scan reads ``git ls-files`` at this repository's own top level, so it sees
-exactly what a clone (and the registry upload) carries, and never an untracked
-scratch file. The needles are assembled from fragments so this file does not
-match itself.
+The scan reads every path ``git ls-files`` lists at this repository's own top
+level, so it sees exactly what a clone (and the registry upload) carries, and
+never an untracked scratch file. It reads each path's blob in the index (for
+a symbolic link that is its target, which git stores whether or not the
+target exists) and, where it differs, the working-tree copy.
+
+Only test_fingerprints_are_the_1_15_4_architecture reads the 1.15.4 revision.
+In a depth-limited clone, which does not have it, that one test is skipped,
+and test_fragment_digests_are_pinned still holds the normalisation the
+fingerprints were taken with. The needles are assembled from fragments so
+this file does not match itself.
 """
 from __future__ import annotations
 
 import hashlib
+import os
 import re
+import shutil
 import subprocess
+import sys
+import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 INTEL = REPO / "rtl" / "rr_rea_jtag_intel.vhd"
@@ -59,8 +74,8 @@ CHANGELOG_PATHS = frozenset({"CHANGELOG", "CHANGELOG.md"})
 SPDX = re.compile(r"SPDX-License-Identifier:[ \t]*(.*?)[ \t]*$", re.MULTILINE)
 
 # The 1.15.4 revision and the path of its rr_rea_intel. The blob is read
-# only through git, in memory, by the layout-restore test; it is never printed
-# or written to the tree.
+# only through git, in memory, by test_fingerprints_are_the_1_15_4_architecture;
+# it is never printed or written to the tree.
 OLD_REV = "ff10063d11170ef2837e3ed77ee5d3a3c2d20420"
 OLD_INTEL_PATH = "rtl/rr_rea_jtag_intel.vhd"
 
@@ -153,10 +168,11 @@ def _pretty(words: list[str]) -> str:
 
 
 def _fragments(vhdl: str) -> dict[str, str]:
-    """digest -> fragment for the rr_rea_intel architecture in *vhdl*.
+    """digest -> fragment for every fragment of *vhdl*, all of it: every
+    design unit, architecture and configuration in the text.
 
-    The architecture is lexed into VHDL tokens, lower-cased. Each comment is
-    one fragment: its words, single-spaced. The code tokens are cut into
+    The text is lexed into VHDL tokens, lower-cased. Each comment is one
+    fragment: its words, single-spaced. The code tokens are cut into
     fragments at ';' and ',', after 'is' and 'begin', before each declaration
     keyword, 'begin', 'end', 'generic' and 'port', and after the '(' that
     opens a generic, port or map list. The digest is taken over the tokens of
@@ -165,7 +181,6 @@ def _fragments(vhdl: str) -> dict[str, str]:
     joining or splitting lines and deleting comments leave every remaining
     fragment's digest as it was.
     """
-    a, b = _arch_span(vhdl)
     out: dict[str, str] = {}
 
     def flush(words: list[str]) -> None:
@@ -180,7 +195,7 @@ def _fragments(vhdl: str) -> dict[str, str]:
 
     cur: list[str] = []
     prev = ""
-    for kind, text, _, _ in _tokens(vhdl[a:b]):
+    for kind, text, _, _ in _tokens(vhdl):
         if kind == "comment":
             norm = " ".join(re.findall(r"\w+", text[2:]))
             if norm:
@@ -196,6 +211,36 @@ def _fragments(vhdl: str) -> dict[str, str]:
     return out
 
 
+def _is_intel_source(vhdl: str) -> bool:
+    """True if *vhdl* declares entity rr_rea_intel, or an architecture or a
+    configuration of it."""
+    code = [t[1] for t in _tokens(vhdl) if t[0] != "comment"]
+    for i, w in enumerate(code):
+        if w == "entity" and code[i + 1:i + 3] == ["rr_rea_intel", "is"]:
+            return True
+        if (w in ("architecture", "configuration")
+                and code[i + 2:i + 4] == ["of", "rr_rea_intel"]):
+            return True
+    return False
+
+
+def _reused(entries: Iterable[tuple[str, bytes | None]],
+            fingerprints: frozenset[str] = OLD_ARCH_FINGERPRINTS) -> list[str]:
+    """'path: digest: fragment' for every fingerprint found in a tracked VHDL
+    file that declares or implements rr_rea_intel, the whole file read."""
+    hits = []
+    for rel, data in entries:
+        if data is None or not rel.lower().endswith((".vhd", ".vhdl")):
+            continue
+        text = data.decode("utf-8", errors="replace")
+        if not _is_intel_source(text):
+            continue
+        frags = _fragments(text)
+        hits += [f"{rel}: {d}: {frags[d]!r}"
+                 for d in sorted(frags.keys() & fingerprints)]
+    return sorted(set(hits))
+
+
 def _strip_comments(vhdl: str) -> str:
     """*vhdl* with every comment token blanked out, code left in place."""
     out, pos = [], 0
@@ -207,27 +252,58 @@ def _strip_comments(vhdl: str) -> str:
     return "".join(out)
 
 
-def _tracked_entries() -> list[tuple[str, bytes | None]]:
-    """(path, contents) of every git-tracked path; contents None if the path
-    is not a regular file in the working tree (a gitlink, a deleted file)."""
-    top = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"],
-        cwd=REPO, capture_output=True, text=True, check=True,
-    ).stdout.strip()
-    assert Path(top).resolve() == REPO.resolve(), (
-        f"git top level is {top}, not this repo ({REPO}); the scan would "
+def _git(repo: Path, *args: str, data: bytes | None = None) -> bytes:
+    return subprocess.run(["git", *args], cwd=repo, input=data,
+                          capture_output=True, check=True).stdout
+
+
+def _tracked_entries(repo: Path = REPO) -> list[tuple[str, bytes | None]]:
+    """(path, contents) for every git-tracked path of *repo*.
+
+    Each path's blob in the index is one entry: for a symbolic link that is
+    the link's target, stored whether or not the target exists. Where the
+    working-tree copy differs (an unstaged edit), it is a second entry. A
+    gitlink has no blob: its one entry has contents None."""
+    top = _git(repo, "rev-parse", "--show-toplevel").decode().strip()
+    assert Path(top).resolve() == repo.resolve(), (
+        f"git top level is {top}, not this repo ({repo}); the scan would "
         "read another tree")
-    out = subprocess.run(
-        ["git", "ls-files", "-z"],
-        cwd=REPO, capture_output=True, check=True,
-    ).stdout
-    entries: list[tuple[str, bytes | None]] = []
-    for raw in out.split(b"\0"):
-        if not raw:
+    staged = []
+    for rec in _git(repo, "ls-files", "-s", "-z").split(b"\0"):
+        if not rec:
             continue
-        rel = raw.decode("utf-8", errors="replace")
-        f = REPO / rel
-        entries.append((rel, f.read_bytes() if f.is_file() else None))
+        meta, raw = rec.split(b"\t", 1)
+        mode, sha, _stage = meta.decode().split()
+        staged.append((raw.decode("utf-8", errors="replace"), mode, sha))
+
+    blob_shas = sorted({sha for _, mode, sha in staged if mode != "160000"})
+    out = _git(repo, "cat-file", "--batch",
+               data="".join(f"{sha}\n" for sha in blob_shas).encode())
+    blobs: dict[str, bytes] = {}
+    pos = 0
+    for _ in blob_shas:
+        nl = out.index(b"\n", pos)
+        sha, kind, size = out[pos:nl].decode().split()
+        assert kind == "blob", (sha, kind)
+        blobs[sha] = out[nl + 1:nl + 1 + int(size)]
+        pos = nl + 1 + int(size) + 1
+
+    entries: list[tuple[str, bytes | None]] = []
+    for rel, mode, sha in staged:
+        if mode == "160000":
+            entries.append((rel, None))
+            continue
+        blob = blobs[sha]
+        entries.append((rel, blob))
+        f = repo / rel
+        if f.is_symlink():
+            work = os.fsencode(os.readlink(f))
+        elif f.is_file():
+            work = f.read_bytes()
+        else:
+            continue
+        if work != blob:
+            entries.append((rel, work))
     return entries
 
 
@@ -247,7 +323,10 @@ def _attribution_hits(
             for needle in NEEDLES:
                 if needle in line:
                     hits.append(f"{rel}:{lineno}: {needle}")
-    return hits
+    return list(dict.fromkeys(hits))
+
+
+SHALLOW_SKIP = "depth-limited clone"
 
 
 def _old_intel() -> str:
@@ -255,10 +334,17 @@ def _old_intel() -> str:
         ["git", "cat-file", "blob", f"{OLD_REV}:{OLD_INTEL_PATH}"],
         cwd=REPO, capture_output=True,
     )
-    assert r.returncode == 0, (
-        f"the 1.15.4 revision {OLD_REV[:8]} is not in this clone's history, "
-        "so the reuse guard cannot be checked against it; fetch the full "
-        "history (git fetch --unshallow)")
+    if r.returncode != 0:
+        shallow = _git(REPO, "rev-parse", "--is-shallow-repository").strip()
+        if shallow == b"true":
+            pytest.skip(
+                f"{SHALLOW_SKIP}: the 1.15.4 revision {OLD_REV[:8]} was not "
+                "fetched; test_fragment_digests_are_pinned holds the "
+                "normalisation the fingerprints were taken with "
+                "(git fetch --unshallow to run this)")
+        raise AssertionError(
+            f"the 1.15.4 revision {OLD_REV[:8]} is not in this clone's "
+            "history although the clone is not shallow")
     return r.stdout.decode("utf-8", errors="replace")
 
 
@@ -313,17 +399,9 @@ def test_changelog_exemption_is_the_exact_root_path():
         assert _attribution_hits([(rel, attribution)]) == [], rel
 
 
-def test_reuse_guard_sees_through_a_layout_only_restore():
-    old = _old_intel()
-    a, b = _arch_span(old)
-    old_arch = old[a:b]
-    bare = _strip_comments(old_arch)
-    want = set(_fragments(bare))
-    # Anti-vacuity: the old architecture was found and has its real content.
-    assert len(want) > 60, f"only {len(want)} fragments in the 1.15.4 code"
-
-    # Layout-only rewrites of the 1.15.4 code: none changes a token.
-    variants = {
+def _layout_variants(bare: str) -> dict[str, str]:
+    """Layout-only rewrites of comment-free VHDL: none changes a token."""
+    return {
         "comments stripped, no space around '=>' and ';'": re.sub(
             r"\s*;\s*", ";\n", re.sub(r"\s*=>\s*", "=>", bare)),
         "one line, upper case": " ".join(bare.split()).upper(),
@@ -332,8 +410,19 @@ def test_reuse_guard_sees_through_a_layout_only_restore():
         "spaces around every delimiter": re.sub(
             r"\s*(=>|:=|[;,():])\s*", r"  \1  ", bare),
     }
+
+
+def test_reuse_guard_sees_through_a_layout_only_restore():
+    # History-free: the shipped wrapper is the subject. A layout-only rewrite
+    # of it must leave the fragment digests the reuse guard compares as they
+    # were, so a layout-only restore of any architecture is seen.
+    bare = _strip_comments(INTEL.read_text(encoding="utf-8"))
+    want = set(_fragments(bare))
+    # Anti-vacuity: the file was read and has its real content.
+    assert len(want) > 60, f"only {len(want)} fragments in the shipped code"
+
     changed = []
-    for name, text in variants.items():
+    for name, text in _layout_variants(bare).items():
         got = set(_fragments(text))
         if got != want:
             changed.append(
@@ -343,19 +432,6 @@ def test_reuse_guard_sees_through_a_layout_only_restore():
         "a layout-only restore of the 1.15.4 architecture changes the "
         "fragments the reuse guard compares (REA-P2.35):\n  "
         + "\n  ".join(changed))
-
-    # The guard, on the shipped file with its architecture replaced by each
-    # restore, finds the old code: the code fingerprints were taken from that
-    # blob with this normalisation.
-    cur = INTEL.read_text(encoding="utf-8")
-    ca, cb = _arch_span(cur)
-    for name, text in variants.items():
-        restored = cur[:ca] + text + cur[cb:]
-        reused = set(_fragments(restored)) & OLD_ARCH_FINGERPRINTS
-        assert len(reused) == 26, (
-            f"the reuse guard passes a layout-only restore ({name}) of the "
-            f"1.15.4 architecture: {len(reused)} of its 26 code fingerprints "
-            "seen")
 
 
 def test_shipped_rtl_carries_only_the_mit_header():
@@ -387,17 +463,67 @@ def test_spdx_check_reads_the_whole_expression():
 
 
 def test_intel_architecture_shares_no_line_with_the_1_15_4_one():
-    frags = _fragments(INTEL.read_text(encoding="utf-8"))
-    # Anti-vacuity: the block was found and has its real content, and the
-    # fingerprint set is the full one taken from the old architecture.
-    assert len(frags) > 60, f"only {len(frags)} fragments in the architecture"
+    entries = _tracked_entries()
+    intel = [(rel, data) for rel, data in entries
+             if rel == "rtl/rr_rea_jtag_intel.vhd"]
+    # Anti-vacuity: the wrapper is tracked, recognised as an rr_rea_intel
+    # source, has its real content, and the fingerprint set is the full one
+    # taken from the old architecture.
+    assert intel, "rtl/rr_rea_jtag_intel.vhd is not tracked"
+    text = intel[0][1].decode("utf-8")
+    assert _is_intel_source(text)
+    frags = _fragments(text)
+    assert len(frags) > 60, f"only {len(frags)} fragments in the wrapper"
     assert "u_top : entity work.rr_rea_top" in frags.values()
     assert len(OLD_ARCH_FINGERPRINTS) == 38
-    reused = sorted(
-        f"{d}: {frags[d]!r}" for d in frags.keys() & OLD_ARCH_FINGERPRINTS)
+    reused = _reused(entries)
     assert not reused, (
         "rr_rea_intel's architecture reuses lines of the 1.15.4 architecture "
         "it replaced (REA-P2.35):\n  " + "\n  ".join(reused))
+
+
+# A second architecture of the entity, a configuration of it, and the same
+# code in another file all reach the guard. The probe fragment and its
+# digest are ours: _digest("signal legacy_probe_s : std_logic").
+_PROBE = "signal legacy_probe_s : std_logic;"
+_PROBE_FP = frozenset({"78cc1a728516637a"})
+
+
+def test_reuse_guard_reads_every_architecture_and_file():
+    cur = INTEL.read_text(encoding="utf-8")
+    assert not _reused([("rtl/rr_rea_jtag_intel.vhd", cur.encode())],
+                       _PROBE_FP)
+    arch = (f"architecture legacy of rr_rea_intel is\n    {_PROBE}\n"
+            "begin\nend;\n")
+    conf = ("configuration legacy_cfg of rr_rea_intel is\n"
+            f"    for rtl\n    end for;\nend configuration;\n-- {_PROBE}\n")
+    cases = {
+        "a second architecture, after the first":
+            [("rtl/rr_rea_jtag_intel.vhd", (cur + "\n" + arch).encode())],
+        "a second architecture, before the first":
+            [("rtl/rr_rea_jtag_intel.vhd",
+              cur.replace("architecture rtl of rr_rea_intel",
+                          arch + "\narchitecture rtl of rr_rea_intel",
+                          1).encode())],
+        "a second architecture in another file":
+            [("rtl/rr_rea_jtag_intel.vhd", cur.encode()),
+             ("rtl/rr_rea_intel_legacy.vhd",
+              ("library ieee;\n" + arch).encode())],
+        "a configuration of the entity in another file":
+            [("sim/rr_rea_intel_cfg.vhdl",
+              conf.replace(f"-- {_PROBE}", _PROBE).encode())],
+    }
+    missed = [name for name, entries in cases.items()
+              if not _reused(entries, _PROBE_FP)]
+    assert not missed, (
+        "the reuse guard does not read every architecture of rr_rea_intel "
+        "(REA-P2.35):\n  " + "\n  ".join(missed))
+    # A file that neither declares nor implements rr_rea_intel is not read:
+    # the other wrappers legitimately share rr_rea_top's port names.
+    other = ("architecture rtl of rr_rea_xilinx7 is\n" + _PROBE
+             + "\nbegin\nend;\n")
+    assert not _reused([("rtl/rr_rea_jtag_xilinx7.vhd", other.encode())],
+                       _PROBE_FP)
 
 
 def test_fragment_normalisation_ignores_layout_only():
@@ -411,14 +537,160 @@ def test_fragment_normalisation_ignores_layout_only():
     assert "signal foo_s : std_logic;" in _fragments(a).values()
     assert "a note" in _fragments(a).values()
 
-    # The comment fingerprints were taken from the 1.15.4 blob with this
-    # comment normalisation: its comments (the architecture minus its bare
-    # code) still yield all 12 of them.
+
+# Our own sample, written to exercise every cut and trim rule of _fragments,
+# and the digest of each of its fragments under the normalisation the
+# OLD_ARCH_FINGERPRINTS were taken with. A change to the lexer, the cut
+# rules, the trim, the comment words or the digest moves these, and then the
+# fingerprints must be retaken from the 1.15.4 blob (full history).
+_NORM_SAMPLE = """\
+ARCHITECTURE Probe OF rr_rea_intel IS   -- Probe: Header, note!
+    constant C_W : natural := 16#1F#;
+    signal  A_s, b_s : std_logic_vector(3 downto 0) := "01""1";
+    component foo is port (x : in std_logic; y : out std_logic); end component;
+BEGIN
+    u : entity work.bar generic map (G_A => 1, G_B => '0')
+        port map (p => a_s(0), q => open);
+    c <= \\Ext Id\\ when x /= '1' else '0';
+end;
+"""
+_NORM_PINNED = frozenset({
+    "5f336885e7a6b97c", "af8b2503c74d065f", "e6f07d43b5c21db0",
+    "8c00e4aa5e866d44", "f54e5659ef289993", "6985ca1f4daa5a58",
+    "f3f09bd39086b672", "361e48d0308f20e3", "a5aebe40f79d635b",
+    "028ff71cb4dd0817", "e546f9db3df42014", "2c7b62c9809b8ac7",
+    "f8d397a33fcb9725", "05050b10b0aff477", "de9c29b046189b15",
+    "7204f688c126b53b", "493c18526361700d", "0b8337455b0b8d43",
+    "318a317410159b23", "2bde1f6cc0174b58",
+})
+
+
+def test_fragment_digests_are_pinned():
+    got = _fragments(_NORM_SAMPLE)
+    moved = sorted(f"{d}: {got[d]!r}" for d in set(got) - _NORM_PINNED)
+    lost = sorted(_NORM_PINNED - set(got))
+    assert not moved and not lost, (
+        "the fragment normalisation moved, so OLD_ARCH_FINGERPRINTS no longer "
+        "match the 1.15.4 architecture; retake them (REA-P2.35):\n  new: "
+        + "\n  new: ".join(moved) + "\n  gone: " + ", ".join(lost))
+
+
+def test_fingerprints_are_the_1_15_4_architecture():
     old = _old_intel()
-    oa, ob = _arch_span(old)
-    comments = (set(_fragments(old[oa:ob]))
-                - set(_fragments(_strip_comments(old[oa:ob]))))
+    a, b = _arch_span(old)
+    old_arch = old[a:b]
+    bare = _strip_comments(old_arch)
+    code = set(_fragments(bare))
+    # Anti-vacuity: the old architecture was found and has its real content.
+    assert len(code) > 60, f"only {len(code)} fragments in the 1.15.4 code"
+    # Every fingerprint is a fragment of it: 26 of its code, 12 of its
+    # comments.
+    comments = set(_fragments(old_arch)) - code
+    assert len(code & OLD_ARCH_FINGERPRINTS) == 26
     assert len(comments & OLD_ARCH_FINGERPRINTS) == 12, (
         f"{len(comments & OLD_ARCH_FINGERPRINTS)} of the 12 comment "
         "fingerprints are fragments of the 1.15.4 architecture under this "
         "_fragments; retake them")
+
+    # A layout-only restore of the old code, in place of the shipped
+    # architecture or as a second one, is caught on all 26 code fingerprints.
+    cur = INTEL.read_text(encoding="utf-8")
+    ca, cb = _arch_span(cur)
+    weak = []
+    for name, text in _layout_variants(bare).items():
+        for where, restored in (
+                ("in place", cur[:ca] + text + cur[cb:]),
+                ("as a second architecture",
+                 cur + "\n" + text.replace(
+                     "architecture rtl", "architecture legacy", 1)
+                 .replace("ARCHITECTURE RTL", "ARCHITECTURE LEGACY", 1))):
+            hits = _reused([("rtl/rr_rea_jtag_intel.vhd", restored.encode())])
+            if len(hits) != 26:
+                weak.append(f"{name}, {where}: {len(hits)} of 26")
+    assert not weak, (
+        "the reuse guard passes a layout-only restore of the 1.15.4 "
+        "architecture (REA-P2.35):\n  " + "\n  ".join(weak))
+
+
+def _run(repo: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+
+def test_attribution_scan_reads_symlink_targets(tmp_path):
+    # A symbolic link's target is stored in its blob, and ships whether or
+    # not it resolves; a staged file deleted from the working tree still
+    # ships too. The real git index of a scratch repository is read.
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _run(repo, "init", "-q")
+    (repo / "doc").mkdir()
+    (repo / "doc" / "harmless.md").write_text("harmless notes\n")
+    os.symlink(f"missing-{NEEDLES[0]}.md", repo / "doc" / "provenance.md")
+    os.symlink(f"see {NEEDLES[2]}", repo / "doc" / "credit")
+    (repo / "doc" / "gone.md").write_text(f"ported from {NEEDLES[1]}\n")
+    _run(repo, "add", "-A")
+    (repo / "doc" / "gone.md").unlink()
+    entries = _tracked_entries(repo)
+    rels = {rel for rel, _ in entries}
+    assert rels == {"doc/harmless.md", "doc/provenance.md", "doc/credit",
+                    "doc/gone.md"}, sorted(rels)
+    hits = _attribution_hits(entries)
+    missed = [rel for rel in ("doc/provenance.md", "doc/credit", "doc/gone.md")
+              if not any(h.startswith(rel + ":") for h in hits)]
+    assert not missed, (
+        "tracked content not read by the attribution scan (REA-P2.35):\n  "
+        + "\n  ".join(missed) + "\n  hits: " + repr(hits))
+    # And an unstaged edit of a tracked file is read from the working tree.
+    (repo / "doc" / "harmless.md").write_text(f"by {NEEDLES[3]}\n")
+    assert any(h.startswith("doc/harmless.md:1:")
+               for h in _attribution_hits(_tracked_entries(repo)))
+
+
+def test_suite_passes_in_a_depth_one_clone(tmp_path):
+    # A depth-limited clone (a CI checkout without fetch-depth: 0) lacks the
+    # 1.15.4 revision. This file, on this tree's tracked files, must pass
+    # there, with only the history test skipped and for that reason.
+    dst = tmp_path / "shallow"
+    dst.mkdir()
+    _run(dst, "init", "-q")
+    _run(dst, "fetch", "-q", "--depth=1", REPO.as_uri(), "HEAD")
+    shallow = subprocess.run(
+        ["git", "rev-parse", "--is-shallow-repository"], cwd=dst,
+        capture_output=True, text=True, check=True).stdout.strip()
+    missing = subprocess.run(["git", "cat-file", "-e", OLD_REV], cwd=dst,
+                             capture_output=True).returncode != 0
+    # Anti-vacuity: the scratch repository really is what a CI checkout is.
+    assert shallow == "true" and missing, (shallow, missing)
+
+    for rel, data in _tracked_entries():
+        if data is None:
+            continue
+        f = dst / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        src = REPO / rel
+        if src.is_symlink():
+            os.symlink(os.readlink(src), f)
+        elif src.is_file():
+            shutil.copy2(src, f)
+    _run(dst, "add", "-A")
+
+    me = Path(__file__).resolve().relative_to(REPO).as_posix()
+    junit = tmp_path / "junit.xml"
+    r = subprocess.run(
+        [sys.executable, "-m", "pytest", me, "-q", "-p", "no:cacheprovider",
+         "--deselect", f"{me}::test_suite_passes_in_a_depth_one_clone",
+         f"--junitxml={junit}"],
+        cwd=dst, capture_output=True, text=True,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+    cases = {c.get("name"): c for c in ET.parse(junit).iter("testcase")}
+    failed = sorted(n for n, c in cases.items()
+                    if c.find("failure") is not None
+                    or c.find("error") is not None)
+    skipped = {n: c.find("skipped").get("message", "")
+               for n, c in cases.items() if c.find("skipped") is not None}
+    assert r.returncode == 0 and not failed, (
+        "the provenance guards fail in a depth-one clone (REA-P2.35): "
+        f"{failed}\n{r.stdout[-3000:]}")
+    assert list(skipped) == ["test_fingerprints_are_the_1_15_4_architecture"]
+    assert SHALLOW_SKIP in next(iter(skipped.values())), skipped
+    assert len(cases) >= 10, sorted(cases)
