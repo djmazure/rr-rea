@@ -36,8 +36,8 @@
 # architecture or configuration of it, however re-spaced, re-cased,
 # re-wrapped or stripped of comments (VHDL-token digests, not text). It
 # passes in a depth-one clone too; only the check of the digests against the
-# 1.15.4 blob needs full history, and a pinned-digest test holds the
-# normalisation without it. The file lints clean under
+# 1.15.4 blob needs full history, and pinned digests of samples of our own
+# hold the normalisation without it. The file lints clean under
 # esa-vhdl-strict-provisional: the frozen entity name (ESA-V-009) and the
 # frozen G_ / Intel generic names (ESA-V-016) are waived per line, and the
 # u_top sel_i / arst_i ties are declared in contracts/rr_rea_intel/.

@@ -29,11 +29,13 @@ never an untracked scratch file. It reads each path's blob in the index (for
 a symbolic link that is its target, which git stores whether or not the
 target exists) and, where it differs, the working-tree copy.
 
-Only test_fingerprints_are_the_1_15_4_architecture reads the 1.15.4 revision.
-In a depth-limited clone, which does not have it, that one test is skipped,
-and test_fragment_digests_are_pinned still holds the normalisation the
-fingerprints were taken with. The needles are assembled from fragments so
-this file does not match itself.
+Two tests end by checking the fingerprints against the 1.15.4 revision
+itself, which only a clone with history has. In a depth-limited clone that
+last step is skipped, with the reason, after the history-free checks have
+run: pinned digests of samples of our own, which move if the normalisation
+the fingerprints were taken with moves. A clone that is not shallow and
+lacks the revision fails. The needles are assembled from fragments so this
+file does not match itself.
 """
 from __future__ import annotations
 
@@ -74,8 +76,10 @@ CHANGELOG_PATHS = frozenset({"CHANGELOG", "CHANGELOG.md"})
 SPDX = re.compile(r"SPDX-License-Identifier:[ \t]*(.*?)[ \t]*$", re.MULTILINE)
 
 # The 1.15.4 revision and the path of its rr_rea_intel. The blob is read
-# only through git, in memory, by test_fingerprints_are_the_1_15_4_architecture;
-# it is never printed or written to the tree.
+# only through git, in memory, by the last steps of
+# test_reuse_guard_sees_through_a_layout_only_restore and
+# test_fragment_normalisation_ignores_layout_only; it is never printed or
+# written to the tree.
 OLD_REV = "ff10063d11170ef2837e3ed77ee5d3a3c2d20420"
 OLD_INTEL_PATH = "rtl/rr_rea_jtag_intel.vhd"
 
@@ -224,11 +228,13 @@ def _is_intel_source(vhdl: str) -> bool:
     return False
 
 
-def _reused(entries: Iterable[tuple[str, bytes | None]],
-            fingerprints: frozenset[str] = OLD_ARCH_FINGERPRINTS) -> list[str]:
-    """'path: digest: fragment' for every fingerprint found in a tracked VHDL
-    file that declares or implements rr_rea_intel, the whole file read."""
-    hits = []
+def _reused_digests(entries: Iterable[tuple[str, bytes | None]],
+                    fingerprints: frozenset[str] = OLD_ARCH_FINGERPRINTS,
+                    ) -> dict[str, str]:
+    """'path: digest: fragment' -> digest for every fingerprint found in a
+    tracked VHDL file that declares or implements rr_rea_intel, the whole
+    file read."""
+    hits: dict[str, str] = {}
     for rel, data in entries:
         if data is None or not rel.lower().endswith((".vhd", ".vhdl")):
             continue
@@ -236,9 +242,14 @@ def _reused(entries: Iterable[tuple[str, bytes | None]],
         if not _is_intel_source(text):
             continue
         frags = _fragments(text)
-        hits += [f"{rel}: {d}: {frags[d]!r}"
-                 for d in sorted(frags.keys() & fingerprints)]
-    return sorted(set(hits))
+        for d in frags.keys() & fingerprints:
+            hits[f"{rel}: {d}: {frags[d]!r}"] = d
+    return hits
+
+
+def _reused(entries: Iterable[tuple[str, bytes | None]],
+            fingerprints: frozenset[str] = OLD_ARCH_FINGERPRINTS) -> list[str]:
+    return sorted(_reused_digests(entries, fingerprints))
 
 
 def _strip_comments(vhdl: str) -> str:
@@ -329,7 +340,12 @@ def _attribution_hits(
 SHALLOW_SKIP = "depth-limited clone"
 
 
-def _old_intel() -> str:
+def _old_intel(what: str) -> str:
+    """The 1.15.4 rr_rea_intel source, read from git history in memory.
+
+    Skips the calling test (its history-free checks have already run) in a
+    shallow clone, which does not have that revision; fails in a clone that
+    is not shallow and still lacks it."""
     r = subprocess.run(
         ["git", "cat-file", "blob", f"{OLD_REV}:{OLD_INTEL_PATH}"],
         cwd=REPO, capture_output=True,
@@ -339,9 +355,8 @@ def _old_intel() -> str:
         if shallow == b"true":
             pytest.skip(
                 f"{SHALLOW_SKIP}: the 1.15.4 revision {OLD_REV[:8]} was not "
-                "fetched; test_fragment_digests_are_pinned holds the "
-                "normalisation the fingerprints were taken with "
-                "(git fetch --unshallow to run this)")
+                f"fetched, so {what} was not checked against it; the "
+                "history-free checks passed (git fetch --unshallow to run it)")
         raise AssertionError(
             f"the 1.15.4 revision {OLD_REV[:8]} is not in this clone's "
             "history although the clone is not shallow")
@@ -412,15 +427,40 @@ def _layout_variants(bare: str) -> dict[str, str]:
     }
 
 
+# Code of our own, written to exercise every cut and trim rule of
+# _fragments, and the digest of each of its fragments under the code
+# normalisation the 26 code fingerprints were taken with. A change to the
+# lexer, the cut rules, the trim or the digest moves them; then the
+# fingerprints must be retaken from the 1.15.4 blob (full history).
+_CODE_SAMPLE = """\
+ARCHITECTURE Probe OF rr_rea_intel IS
+    constant C_W : natural := 16#1F#;
+    signal  A_s, b_s : std_logic_vector(3 downto 0) := "01""1";
+    component foo is port (x : in std_logic; y : out std_logic); end component;
+BEGIN
+    u : entity work.bar generic map (G_A => 1, G_B => '0')
+        port map (p => a_s(0), q => open);
+    c <= \\Ext Id\\ when x /= '1' else '0';
+end;
+"""
+_CODE_PINNED = frozenset({
+    "5f336885e7a6b97c", "af8b2503c74d065f", "e6f07d43b5c21db0",
+    "8c00e4aa5e866d44", "f54e5659ef289993", "6985ca1f4daa5a58",
+    "f3f09bd39086b672", "361e48d0308f20e3", "a5aebe40f79d635b",
+    "028ff71cb4dd0817", "e546f9db3df42014", "2c7b62c9809b8ac7",
+    "f8d397a33fcb9725", "05050b10b0aff477", "7204f688c126b53b",
+    "493c18526361700d", "0b8337455b0b8d43", "318a317410159b23",
+    "2bde1f6cc0174b58",
+})
+
+
 def test_reuse_guard_sees_through_a_layout_only_restore():
-    # History-free: the shipped wrapper is the subject. A layout-only rewrite
-    # of it must leave the fragment digests the reuse guard compares as they
-    # were, so a layout-only restore of any architecture is seen.
+    # History-free, first: a layout-only rewrite of the shipped wrapper
+    # leaves the fragment digests the reuse guard compares as they were.
     bare = _strip_comments(INTEL.read_text(encoding="utf-8"))
     want = set(_fragments(bare))
     # Anti-vacuity: the file was read and has its real content.
     assert len(want) > 60, f"only {len(want)} fragments in the shipped code"
-
     changed = []
     for name, text in _layout_variants(bare).items():
         got = set(_fragments(text))
@@ -428,10 +468,42 @@ def test_reuse_guard_sees_through_a_layout_only_restore():
             changed.append(
                 f"{name}: {len(want - got)} of {len(want)} fragment digests "
                 "changed")
+    # And the code normalisation is the one the fingerprints were taken
+    # with: our sample's digests are the pinned ones.
+    got = _fragments(_CODE_SAMPLE)
+    moved = sorted(f"{got[d]!r}" for d in set(got) - _CODE_PINNED)
+    if moved or set(got) != _CODE_PINNED:
+        changed.append(
+            "the code normalisation moved; retake the fingerprints: "
+            + ", ".join(moved))
     assert not changed, (
         "a layout-only restore of the 1.15.4 architecture changes the "
         "fragments the reuse guard compares (REA-P2.35):\n  "
         + "\n  ".join(changed))
+
+    # With history: the 26 code fingerprints are fragments of the 1.15.4
+    # code, and the guard finds all 26 in the shipped file with its
+    # architecture replaced by each layout-only rewrite of that code.
+    old = _old_intel("the code fingerprints")
+    a, b = _arch_span(old)
+    old_bare = _strip_comments(old[a:b])
+    code = set(_fragments(old_bare))
+    assert len(code) > 60, f"only {len(code)} fragments in the 1.15.4 code"
+    code_fps = code & OLD_ARCH_FINGERPRINTS
+    assert len(code_fps) == 26, f"{len(code_fps)} of the 26 code fingerprints"
+    cur = INTEL.read_text(encoding="utf-8")
+    ca, cb = _arch_span(cur)
+    weak = []
+    for name, text in _layout_variants(old_bare).items():
+        restored = cur[:ca] + text + cur[cb:]
+        found = set(_reused_digests(
+            [("rtl/rr_rea_jtag_intel.vhd", restored.encode())]).values())
+        if not code_fps <= found:
+            weak.append(f"{name}: {len(code_fps & found)} of 26")
+    assert not weak, (
+        "a layout-only restore of the 1.15.4 architecture changes the "
+        "fragments the reuse guard compares (REA-P2.35):\n  "
+        + "\n  ".join(weak))
 
 
 def test_shipped_rtl_carries_only_the_mit_header():
@@ -482,21 +554,22 @@ def test_intel_architecture_shares_no_line_with_the_1_15_4_one():
         "it replaced (REA-P2.35):\n  " + "\n  ".join(reused))
 
 
-# A second architecture of the entity, a configuration of it, and the same
-# code in another file all reach the guard. The probe fragment and its
-# digest are ours: _digest("signal legacy_probe_s : std_logic").
+# A probe declaration of our own stands for a restored line.
 _PROBE = "signal legacy_probe_s : std_logic;"
-_PROBE_FP = frozenset({"78cc1a728516637a"})
 
 
 def test_reuse_guard_reads_every_architecture_and_file():
+    # The probe's digest under whatever normalisation _fragments has, so
+    # this test checks only which text the guard reads.
+    probe_fp = frozenset(_fragments(_PROBE))
+    assert len(probe_fp) == 1, probe_fp
     cur = INTEL.read_text(encoding="utf-8")
     assert not _reused([("rtl/rr_rea_jtag_intel.vhd", cur.encode())],
-                       _PROBE_FP)
+                       probe_fp)
     arch = (f"architecture legacy of rr_rea_intel is\n    {_PROBE}\n"
             "begin\nend;\n")
     conf = ("configuration legacy_cfg of rr_rea_intel is\n"
-            f"    for rtl\n    end for;\nend configuration;\n-- {_PROBE}\n")
+            f"    for rtl\n    end for;\nend configuration;\n{_PROBE}\n")
     cases = {
         "a second architecture, after the first":
             [("rtl/rr_rea_jtag_intel.vhd", (cur + "\n" + arch).encode())],
@@ -510,11 +583,10 @@ def test_reuse_guard_reads_every_architecture_and_file():
              ("rtl/rr_rea_intel_legacy.vhd",
               ("library ieee;\n" + arch).encode())],
         "a configuration of the entity in another file":
-            [("sim/rr_rea_intel_cfg.vhdl",
-              conf.replace(f"-- {_PROBE}", _PROBE).encode())],
+            [("sim/rr_rea_intel_cfg.vhdl", conf.encode())],
     }
     missed = [name for name, entries in cases.items()
-              if not _reused(entries, _PROBE_FP)]
+              if not _reused(entries, probe_fp)]
     assert not missed, (
         "the reuse guard does not read every architecture of rr_rea_intel "
         "(REA-P2.35):\n  " + "\n  ".join(missed))
@@ -523,7 +595,20 @@ def test_reuse_guard_reads_every_architecture_and_file():
     other = ("architecture rtl of rr_rea_xilinx7 is\n" + _PROBE
              + "\nbegin\nend;\n")
     assert not _reused([("rtl/rr_rea_jtag_xilinx7.vhd", other.encode())],
-                       _PROBE_FP)
+                       probe_fp)
+
+
+# Comments of our own, and the digest of each under the comment
+# normalisation the 12 comment fingerprints were taken with.
+_COMMENT_SAMPLE = """\
+-- Probe: Header, note!
+--  Two   words--and_more 42
+--
+signal x_s : std_logic;  --trailing (note) here
+"""
+_COMMENT_PINNED = frozenset({
+    "25063f10ed58ef22", "81b1f1f2f33281ea", "de9c29b046189b15",
+})
 
 
 def test_fragment_normalisation_ignores_layout_only():
@@ -537,79 +622,24 @@ def test_fragment_normalisation_ignores_layout_only():
     assert "signal foo_s : std_logic;" in _fragments(a).values()
     assert "a note" in _fragments(a).values()
 
+    # The comment normalisation is the one the comment fingerprints were
+    # taken with: our sample's comment digests are the pinned ones.
+    sample = (set(_fragments(_COMMENT_SAMPLE))
+              - set(_fragments(_strip_comments(_COMMENT_SAMPLE))))
+    assert sample == _COMMENT_PINNED, (
+        "the comment normalisation moved; retake the comment fingerprints: "
+        f"{sorted(sample)}")
 
-# Our own sample, written to exercise every cut and trim rule of _fragments,
-# and the digest of each of its fragments under the normalisation the
-# OLD_ARCH_FINGERPRINTS were taken with. A change to the lexer, the cut
-# rules, the trim, the comment words or the digest moves these, and then the
-# fingerprints must be retaken from the 1.15.4 blob (full history).
-_NORM_SAMPLE = """\
-ARCHITECTURE Probe OF rr_rea_intel IS   -- Probe: Header, note!
-    constant C_W : natural := 16#1F#;
-    signal  A_s, b_s : std_logic_vector(3 downto 0) := "01""1";
-    component foo is port (x : in std_logic; y : out std_logic); end component;
-BEGIN
-    u : entity work.bar generic map (G_A => 1, G_B => '0')
-        port map (p => a_s(0), q => open);
-    c <= \\Ext Id\\ when x /= '1' else '0';
-end;
-"""
-_NORM_PINNED = frozenset({
-    "5f336885e7a6b97c", "af8b2503c74d065f", "e6f07d43b5c21db0",
-    "8c00e4aa5e866d44", "f54e5659ef289993", "6985ca1f4daa5a58",
-    "f3f09bd39086b672", "361e48d0308f20e3", "a5aebe40f79d635b",
-    "028ff71cb4dd0817", "e546f9db3df42014", "2c7b62c9809b8ac7",
-    "f8d397a33fcb9725", "05050b10b0aff477", "de9c29b046189b15",
-    "7204f688c126b53b", "493c18526361700d", "0b8337455b0b8d43",
-    "318a317410159b23", "2bde1f6cc0174b58",
-})
-
-
-def test_fragment_digests_are_pinned():
-    got = _fragments(_NORM_SAMPLE)
-    moved = sorted(f"{d}: {got[d]!r}" for d in set(got) - _NORM_PINNED)
-    lost = sorted(_NORM_PINNED - set(got))
-    assert not moved and not lost, (
-        "the fragment normalisation moved, so OLD_ARCH_FINGERPRINTS no longer "
-        "match the 1.15.4 architecture; retake them (REA-P2.35):\n  new: "
-        + "\n  new: ".join(moved) + "\n  gone: " + ", ".join(lost))
-
-
-def test_fingerprints_are_the_1_15_4_architecture():
-    old = _old_intel()
-    a, b = _arch_span(old)
-    old_arch = old[a:b]
-    bare = _strip_comments(old_arch)
-    code = set(_fragments(bare))
-    # Anti-vacuity: the old architecture was found and has its real content.
-    assert len(code) > 60, f"only {len(code)} fragments in the 1.15.4 code"
-    # Every fingerprint is a fragment of it: 26 of its code, 12 of its
-    # comments.
-    comments = set(_fragments(old_arch)) - code
-    assert len(code & OLD_ARCH_FINGERPRINTS) == 26
+    # With history: the old architecture's comments yield all 12 comment
+    # fingerprints.
+    old = _old_intel("the comment fingerprints")
+    oa, ob = _arch_span(old)
+    comments = (set(_fragments(old[oa:ob]))
+                - set(_fragments(_strip_comments(old[oa:ob]))))
     assert len(comments & OLD_ARCH_FINGERPRINTS) == 12, (
         f"{len(comments & OLD_ARCH_FINGERPRINTS)} of the 12 comment "
         "fingerprints are fragments of the 1.15.4 architecture under this "
         "_fragments; retake them")
-
-    # A layout-only restore of the old code, in place of the shipped
-    # architecture or as a second one, is caught on all 26 code fingerprints.
-    cur = INTEL.read_text(encoding="utf-8")
-    ca, cb = _arch_span(cur)
-    weak = []
-    for name, text in _layout_variants(bare).items():
-        for where, restored in (
-                ("in place", cur[:ca] + text + cur[cb:]),
-                ("as a second architecture",
-                 cur + "\n" + text.replace(
-                     "architecture rtl", "architecture legacy", 1)
-                 .replace("ARCHITECTURE RTL", "ARCHITECTURE LEGACY", 1))):
-            hits = _reused([("rtl/rr_rea_jtag_intel.vhd", restored.encode())])
-            if len(hits) != 26:
-                weak.append(f"{name}, {where}: {len(hits)} of 26")
-    assert not weak, (
-        "the reuse guard passes a layout-only restore of the 1.15.4 "
-        "architecture (REA-P2.35):\n  " + "\n  ".join(weak))
 
 
 def _run(repo: Path, *args: str) -> None:
@@ -675,22 +705,41 @@ def test_suite_passes_in_a_depth_one_clone(tmp_path):
     _run(dst, "add", "-A")
 
     me = Path(__file__).resolve().relative_to(REPO).as_posix()
-    junit = tmp_path / "junit.xml"
-    r = subprocess.run(
-        [sys.executable, "-m", "pytest", me, "-q", "-p", "no:cacheprovider",
-         "--deselect", f"{me}::test_suite_passes_in_a_depth_one_clone",
-         f"--junitxml={junit}"],
-        cwd=dst, capture_output=True, text=True,
-        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
-    cases = {c.get("name"): c for c in ET.parse(junit).iter("testcase")}
-    failed = sorted(n for n, c in cases.items()
-                    if c.find("failure") is not None
-                    or c.find("error") is not None)
-    skipped = {n: c.find("skipped").get("message", "")
-               for n, c in cases.items() if c.find("skipped") is not None}
-    assert r.returncode == 0 and not failed, (
-        "the provenance guards fail in a depth-one clone (REA-P2.35): "
-        f"{failed}\n{r.stdout[-3000:]}")
-    assert list(skipped) == ["test_fingerprints_are_the_1_15_4_architecture"]
-    assert SHALLOW_SKIP in next(iter(skipped.values())), skipped
-    assert len(cases) >= 10, sorted(cases)
+
+    def outcomes(repo: Path, tag: str) -> dict[str, str]:
+        junit = tmp_path / f"{tag}.xml"
+        subprocess.run(
+            [sys.executable, "-m", "pytest", me, "-q",
+             "-p", "no:cacheprovider",
+             "--deselect", f"{me}::test_suite_passes_in_a_depth_one_clone",
+             f"--junitxml={junit}"],
+            cwd=repo, capture_output=True, text=True,
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+        out = {}
+        for c in ET.parse(junit).iter("testcase"):
+            if c.find("skipped") is not None:
+                out[c.get("name")] = (
+                    "skipped: " + c.find("skipped").get("message", ""))
+            elif c.find("failure") is not None or c.find("error") is not None:
+                out[c.get("name")] = "failed"
+            else:
+                out[c.get("name")] = "passed"
+        return out
+
+    full = outcomes(REPO, "full")
+    shallow_run = outcomes(dst, "shallow")
+    assert set(shallow_run) == set(full) and len(full) >= 10, (
+        sorted(full), sorted(shallow_run))
+    # A test may do in the shallow clone what it does with history, or skip
+    # for the stated reason; it may not fail there instead.
+    diverged = sorted(
+        f"{n}: {full[n]} with history, {shallow_run[n]} at depth one"
+        for n in full
+        if shallow_run[n] != full[n]
+        and not shallow_run[n].startswith(f"skipped: {SHALLOW_SKIP}"))
+    assert not diverged, (
+        "the provenance guards fail in a depth-one clone (REA-P2.35):\n  "
+        + "\n  ".join(diverged))
+    # Anti-vacuity: the depth-one run reached a history read and skipped it.
+    assert any(o.startswith(f"skipped: {SHALLOW_SKIP}")
+               for o in shallow_run.values()), shallow_run
