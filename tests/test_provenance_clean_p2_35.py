@@ -355,8 +355,9 @@ def _old_intel(what: str) -> str:
         if shallow == b"true":
             pytest.skip(
                 f"{SHALLOW_SKIP}: the 1.15.4 revision {OLD_REV[:8]} was not "
-                f"fetched, so {what} was not checked against it; the "
-                "history-free checks passed (git fetch --unshallow to run it)")
+                f"fetched, so the check of {what} against it did not run; "
+                "the history-free checks passed (git fetch --unshallow to "
+                "run it)")
         raise AssertionError(
             f"the 1.15.4 revision {OLD_REV[:8]} is not in this clone's "
             "history although the clone is not shallow")
