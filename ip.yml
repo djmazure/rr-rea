@@ -1,6 +1,7 @@
 # rr_rea - RouteRTL Embedded Analyzer (REA)
-# On-chip protocol tier v0.19 (VERSION magic 0x52454113): G_ARM_AT_RESET + G_RESET_*
-# boot-time armed capture and STATUS[10] armed_at_reset (REA-P2.32), after v0.17
+# On-chip protocol tier v0.21 (VERSION magic 0x52454115): the pretrigger hold-off
+# and TRIG_MODE bit[9] no_holdoff (REA-P2.37), after v0.19 G_ARM_AT_RESET +
+# G_RESET_* boot-time armed capture and STATUS[10] armed_at_reset (REA-P2.32), v0.17
 # CTRL[2] force-trigger and STATUS[9] forced (REA-P2.28), the v0.15 multi-stage
 # trigger sequencer (REA-P3.7), v0.13 TRIG_LATENCY (REA-T2.6) and v0.11 storage
 # qualification (REA-P2.7) on top of the aligned per-sample timestamp plane
@@ -15,9 +16,33 @@
 # THREE INDEPENDENT VERSION SURFACES — they do NOT have to agree, and briefly
 # agreeing on 0.9.0 (RTL-P2.1106) was a coincidence of values, not a contract:
 #
-#   version: below        the PACKAGE version the registry pins   -> 1.15.5
-#   rea_regbank.yml       the REGISTER MAP version                -> 0.15.0
-#   C_REA_VERSION         the on-chip RUNTIME FEATURE TIER        -> 0x52454113
+#   version: below        the PACKAGE version the registry pins   -> 1.16.0
+#   rea_regbank.yml       the REGISTER MAP version                -> 0.16.0
+#   C_REA_VERSION         the on-chip RUNTIME FEATURE TIER        -> 0x52454115
+#
+# 1.16.0 (REA-P2.37) is a MINOR with a changed DEFAULT: the pretrigger
+# hold-off. An armed core takes no trigger until PRETRIG samples have been
+# stored since the arm, so a capture always holds the pre-trigger history the
+# host asked for. Before this, a trigger condition that held soon after the arm
+# was taken at once: in field use an edge capture armed with PRETRIG 3000 took
+# its trigger 964 samples after the arm, the host returned 2060 samples instead
+# of 4096 with exit 0, and the event in the missing history was lost; on a
+# repeating signal that happens at a random arm phase and reads as an
+# intermittent fault. Every trigger source is held off (comparator, edge ops,
+# array, sequencer, external pin, trigger_i); a condition in the fill is
+# ignored, not queued, and a CTRL[2] force in the fill is held and taken when
+# the fill completes. TRIG_MODE bit[9] (no_holdoff) = 1 restores the old
+# behaviour; it is disable-sense so the hold-off is on for every host that
+# rewrites TRIG_MODE without knowing the bit, and for a G_ARM_AT_RESET boot
+# capture unless G_RESET_TRIG_MODE sets it. FEATURES has no free bit, so the
+# runtime tier moves 0x52454113 -> 0x52454115 (REA-REQ-913, tier byte stays  # rea-magic:historical
+# odd, REA-REQ-806) and the register map 0.15.0 -> 0.16.0 (a TRIG_MODE bit, no
+# new register). rr_rea_capture_fsm gains no_holdoff_i, default '1' (hold-off
+# off) so a bare FSM instance keeps its old behaviour; rr_rea_top drives it from
+# the register. Existing instantiations elaborate unchanged. The rr ila side
+# (report pre-trigger samples and trigger index, warn and exit non-zero on a
+# short capture, --allow-short-pretrigger, set bit[9] only on a v0.21 core) is
+# routertl work.
 #
 # 1.15.5 (REA-P3.19) is a PATCH, one entity moved, logic unchanged:
 # rr_rea_pulse_xfer leaves rtl/rr_rea_cdc.vhd for its own file,
@@ -88,7 +113,7 @@
 # epoch to 1 on such a build, since the reset arm is its first accepted arm.
 # The rr ila host surface (descriptor key, read without re-arm) is routertl
 # RTL-P2.2187. Runtime tier 0x52454111 ->  # rea-magic:historical
-# 0x52454113 (REA-REQ-913, tier byte stays odd, REA-REQ-806) and register map
+# 0x52454113 (REA-REQ-913, tier byte stays odd, REA-REQ-806) and register map  # rea-magic:historical
 # 0.14.0 -> 0.15.0. Existing instantiations elaborate unchanged.
 #
 # 1.14.1 (REA-P1.4) is a PATCH, constraints only: rr_rea_scoped.sdc bounds the
@@ -364,7 +389,7 @@
 
 name: rea
 namespace: routertl
-version: 1.15.5
+version: 1.16.0
 description: RouteRTL Embedded Analyzer JTAG logic analyzer IP.
 license: MIT
 library: rr_rea

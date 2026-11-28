@@ -22,6 +22,11 @@ This repository is the public home of the `routertl/rea` package on
   still frame the window and `STATUS` bit[9] says the capture was forced.
   Forcing an idle, triggered or done core does nothing. See `SPEC.md` "Force
   trigger".
+- **Pretrigger hold-off** (v0.21, ip 1.16.0, REA-P2.37, default ON): an armed
+  core takes no trigger until `PRETRIG` samples have been stored since the
+  arm, so a capture always holds the pre-trigger history you asked for. A
+  trigger condition in the fill is ignored and a force in the fill is held.
+  `TRIG_MODE` bit[9] = 1 turns it off. See `SPEC.md` "Pretrigger hold-off".
 - **Cross-core trigger** (ip 1.14.0, REA-P2.29): one core's trigger freezes
   another core on another clock in the same capture. Wire A's `trigger_o`
   (a toggle) through `rr_rea_trig_xbar` to B's `trigger_i` (a 1-cycle pulse on

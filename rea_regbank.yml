@@ -1,5 +1,5 @@
 name: rea_registers
-version: 0.15.0  # REA-P2.32: STATUS[10] armed_at_reset, VERSION 0x52454113 (v0.19)
+version: 0.16.0  # REA-P2.37: TRIG_MODE bit[9] no_holdoff, VERSION 0x52454115 (v0.21)
 address_mode: bytes
 outputs:
   - vhdl_template
@@ -25,7 +25,7 @@ registers:
   - {name: PRETRIG, address: 0x0014, access: RW, description: Pre-trigger sample count}
   - {name: POSTTRIG, address: 0x0018, access: RW, description: Post-trigger sample count}
   - {name: CAPTURE_LEN, address: 0x001C, access: RO, description: Captured sample count}
-  - {name: TRIG_MODE, address: 0x0020, access: RW, description: Trigger mode and operator}
+  - {name: TRIG_MODE, address: 0x0020, access: RW, description: 'Trigger mode and operator (bit 9 no_holdoff: 0, the reset value, takes no trigger before PRETRIG samples are stored since the arm)'}
   - {name: TRIG_VALUE, address: 0x0024, access: RW, description: Paged trigger value}
   - {name: TRIG_MASK, address: 0x0028, access: RW, description: Paged trigger mask}
   - {name: TRIG_WORD_SEL, address: 0x002C, access: RW, description: Trigger word page selector}

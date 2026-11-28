@@ -22,6 +22,7 @@ port_contract:
     - { name: reset_pulse_i, dir: in, width: "1" }
     - { name: trigger_i, dir: in, width: "1" }
     - { name: force_i, dir: in, width: "1" }
+    - { name: no_holdoff_i, dir: in, width: "1" }
     - { name: pretrig_len_i, dir: in, width: "clog2(G_DEPTH) - 1 downto 0" }
     - { name: posttrig_len_i, dir: in, width: "clog2(G_DEPTH) - 1 downto 0" }
     - { name: trig_value_i, dir: in, width: "G_SAMPLE_W - 1 downto 0" }

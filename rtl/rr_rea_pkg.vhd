@@ -90,7 +90,12 @@ package rr_rea_pkg is
     -- v0.19 (REA-P2.32) adds G_ARM_AT_RESET + G_RESET_* synthesis defaults and
     -- STATUS[10] armed_at_reset: the core can come out of reset ARMED and capture
     -- a boot-time transition before the host attaches; next ODD minor again.
-    constant C_REA_VERSION : std_logic_vector(31 downto 0) := x"52454113";
+    -- v0.21 (REA-P2.37) adds the pretrigger hold-off: an armed core takes no
+    -- trigger until PRETRIG samples have been stored since the arm, unless
+    -- TRIG_MODE bit[9] (C_TRIG_MODE_BIT_NO_HOLDOFF) is set. A trigger semantic
+    -- changed and FEATURES has no free bit, so the tier moves to the next ODD
+    -- minor and a host gates the bit on VERSION >= 0x52454115.
+    constant C_REA_VERSION : std_logic_vector(31 downto 0) := x"52454115";
 
     -- ── JTAG register map (host SW contract — DO NOT renumber) ───
     constant C_ADDR_VERSION     : unsigned(15 downto 0) := C_REGBANK_ADDR_VERSION;
@@ -331,6 +336,24 @@ package rr_rea_pkg is
     -- which is an on-chip cross-core sync and always an independent OR.
     constant C_TRIG_MODE_BIT_EXT_EN  : natural := 3;
     constant C_TRIG_MODE_BIT_EXT_AND : natural := 8;
+
+    -- bit[9]  = no_holdoff (REA-P2.37, v0.21). 0 (reset, and what every host
+    --           that writes TRIG_MODE without knowing the bit leaves) = the
+    --           pretrigger HOLD-OFF is ON: an armed core ignores every trigger
+    --           source (pattern, sequencer, external pin, trigger_i) until
+    --           PRETRIG samples have been STORED since the arm, so a capture
+    --           always holds the PRETRIG samples the host asked for. A force
+    --           (CTRL[2]) that lands during the fill is held and taken on the
+    --           first sample after it. 1 = accept a trigger as soon as the core
+    --           is armed (the pre-v0.21 behaviour); PRETRIG_VALID then says how
+    --           many pre-trigger cells belong to the capture. The bit is
+    --           disable-sense on purpose: every existing host rewrites TRIG_MODE
+    --           whole before it arms, so an enable bit with reset value 1 would
+    --           be cleared by every one of them and "default ON" would hold only
+    --           until the first write. Latched on arm like the other enables.
+    --           Older cores ignore bit[9]; a host gates it on VERSION >=
+    --           0x52454115.
+    constant C_TRIG_MODE_BIT_NO_HOLDOFF : natural := 9;
 
     -- ── Per-condition slot CFG word layout (COND_CFG, RTL-P3.647/P2.876) ──
     -- {valid[31], lsb_hi[30:28], op[27:24], field_width[23:16], field_lsb_lo[15:8],

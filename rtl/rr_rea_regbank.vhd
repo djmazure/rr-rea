@@ -10,7 +10,7 @@
 -- Synchronous to jtag_clk_i; CDC to/from sample_clk_i is the separate rr_rea_cdc block's job.
 --
 -- v0.1 register map (full table in SPEC.md):
---   0x00 RO  VERSION       0x52454113 ('REA' + v0.19 feature tier; single-sourced
+--   0x00 RO  VERSION       0x52454115 ('REA' + v0.21 feature tier; single-sourced
 --                          as rr_rea_pkg.C_REA_VERSION — never re-typed)
 --   0x04 WO  CTRL          arm_toggle/reset_toggle/force_trig_toggle (REA-P2.28)
 --   0x08 RO  STATUS        armed_o/triggered_o/done_o/overflow_o, [9] forced,
@@ -20,7 +20,8 @@
 --   0x14 RW  PRETRIG
 --   0x18 RW  POSTTRIG
 --   0x1C RO  CAPTURE_LEN   = pretrig + posttrig + 1
---   0x20 RW  TRIG_MODE     bit[0] = value_match
+--   0x20 RW  TRIG_MODE     bit[0] = value_match; bit[9] = no_holdoff (REA-P2.37:
+--                          reset 0 = no trigger before PRETRIG samples stored)
 --   0x24 RW  TRIG_VALUE
 --   0x28 RW  TRIG_MASK
 --   0xA0 RW  CHAN_SEL      v0.1: must be 0

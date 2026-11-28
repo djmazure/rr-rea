@@ -37,8 +37,17 @@
 --
 -- See requirements.yml REA-REQ-100..106, REA-REQ-950..959,
 -- REA-REQ-972..974 (REA-P2.28 host force-trigger), REA-REQ-977..978
--- (REA-P2.32 boot-time reset-armed capture) and REA-REQ-980 (REA-P2.33: no
--- reset arm on a trigger that fires on every sample) for the test contract.
+-- (REA-P2.32 boot-time reset-armed capture), REA-REQ-980 (REA-P2.33: no
+-- reset arm on a trigger that fires on every sample) and REA-REQ-981..982
+-- (REA-P2.37 pretrigger hold-off) for the test contract.
+--
+-- REA-P2.37: with no_holdoff_i = '0' (latched on arm) the core takes no
+-- trigger until PRETRIG samples have been stored since the arm. A sample
+-- enters the trigger pipeline as a candidate only once pre_full_r is set, so
+-- a pattern, sequencer stage, external-pin or edge condition that holds
+-- during the fill is ignored, not accepted; trigger_i during the fill is
+-- dropped; a force during the fill is held and taken on the first ready
+-- sample. The trigger cell then always has PRETRIG post-arm samples before it.
 
 library ieee;
     use ieee.std_logic_1164.all;
@@ -100,6 +109,15 @@ entity rr_rea_capture_fsm is
         -- ignored. Like trigger_i it bypasses the comparator pipeline and does
         -- NOT pulse trigger_o (a host command is not a probe event).
         force_i    : in  std_logic := '0';
+
+        -- ── Pretrigger hold-off (REA-P2.37, REA-REQ-981..982) ─────
+        -- TRIG_MODE bit[9] (C_TRIG_MODE_BIT_NO_HOLDOFF), latched on arm.
+        -- '0' = hold off every trigger until PRETRIG samples are stored since
+        -- the arm (rr_rea_top drives it from the register, reset 0 = hold-off
+        -- ON). '1' = accept a trigger as soon as armed. The PORT default is '1'
+        -- so a bare rr_rea_capture_fsm keeps its pre-P2.37 behaviour; the
+        -- core's default is the register's.
+        no_holdoff_i : in std_logic := '1';
 
         -- ── Latched config (sample_clk domain) ───────────────────
         pretrig_len_i  : in  std_logic_vector(clog2(G_DEPTH) - 1 downto 0);
@@ -602,6 +620,19 @@ architecture rtl of rr_rea_capture_fsm is
             G_ARM_AT_RESET and (
                 to_integer(C_RESET_PRETRIG) > G_DEPTH - 1 - C_PIPE_STAGES));
 
+    -- REA-P2.37: hold-off state. pre_full_r = (since_arm_r >= PRETRIG), kept
+    -- as a register beside since_arm_r so no compare sits in the fire path.
+    constant C_RESET_NO_HOLDOFF : std_logic :=
+        C_RESET_TRIG_MODE_U32(C_TRIG_MODE_BIT_NO_HOLDOFF);
+    constant C_RESET_PRE_FULL : std_logic :=
+        rea_bool_to_sl(to_integer(C_RESET_PRETRIG) = 0);
+    signal no_holdoff_r       : std_logic := C_RESET_NO_HOLDOFF;
+    signal pre_full_r         : std_logic := C_RESET_PRE_FULL;
+    -- '1' when a trigger may be accepted on this cycle's sample.
+    signal trig_ready         : std_logic;
+    -- A force that landed during the fill, held until trig_ready.
+    signal force_pend_r       : std_logic := '0';
+
     signal pv_over_r          : std_logic := C_RESET_PV_OVER;
     signal pv_sat             : t_pv;
     signal pv_width_r         : t_pv_pipe := (others => (others => '0'));
@@ -913,7 +944,10 @@ begin
             else
                 pointer_width_r(0) <= wr_ptr_r;
                 pv_width_r(0) <= pv_in;
-                valid_width_r(0) <= armed_r and not triggered_r and not done_r;
+                -- REA-P2.37: a sample is a trigger candidate only once the
+                -- pretrigger window has been stored (or the hold-off is off).
+                valid_width_r(0) <= armed_r and not triggered_r and not done_r
+                                    and trig_ready;
                 ext_width_r(0) <= ext_trig_r;
                 for width_stage in 1 to C_WIDTH_STAGES - 1 loop
                     pointer_width_r(width_stage) <=
@@ -1418,6 +1452,12 @@ begin
                     report "REA-T3.2: registered decim_zero diverged from "
                            & "decim_count = 0"
                     severity failure;
+                -- REA-P2.37: pre_full_r stands for since_arm >= PRETRIG.
+                assert (pre_full_r = '1') = (since_arm_r >= resize(
+                        pretrig_len_r, since_arm_r'length))
+                    report "REA-P2.37: registered pre_full diverged from "
+                           & "since_arm >= PRETRIG"
+                    severity failure;
                 for k in 0 to G_TRIG_STAGES - 1 loop
                     if seq_counter_view(k) + 1
                        >= seq_count_target_view(k) then
@@ -1453,6 +1493,12 @@ begin
     pv_in <= since_arm_r
              when since_arm_r < resize(pretrig_len_r, since_arm_r'length)
              else resize(pretrig_len_r, since_arm_r'length);
+
+    -- REA-P2.37: ready to take a trigger on this cycle's sample. Both inputs
+    -- are flops (pre_full_r is the registered since_arm >= PRETRIG).
+    trig_ready <= pre_full_r or no_holdoff_r;
+
+    -- (REA-P2.37: p_t3_2_equiv also checks pre_full_r against that compare.)
 
     -- Ring overshoot (REA-T2.6): the samples stored while the trigger
     -- pipeline catches up (at most C_PIPE_STAGES) land past the trigger cell.
@@ -1557,6 +1603,9 @@ begin
             trig_ptr_r       <= (others => '0');
             start_ptr_r      <= (others => '0');
             since_arm_r      <= (others => '0');
+            pre_full_r       <= C_RESET_PRE_FULL;
+            no_holdoff_r     <= C_RESET_NO_HOLDOFF;
+            force_pend_r     <= '0';
             pretrig_valid_r  <= (others => '0');
             post_count_r     <= (others => '0');
             post_full_r      <= '0';
@@ -1641,6 +1690,7 @@ begin
                 overflow_r       <= '0';
                 forced_r         <= '0';
                 armed_at_reset_r <= '0';
+                force_pend_r     <= '0';
                 post_count_r     <= (others => '0');
                 post_full_r      <= '0';
                 trigger_out_r    <= '0';
@@ -1660,6 +1710,11 @@ begin
             if store_sample = '1' and armed_r = '1' and triggered_r = '0'
                and since_arm_r /= to_unsigned(G_DEPTH, since_arm_r'length) then
                 since_arm_r <= since_arm_r + 1;
+                -- REA-P2.37: keep pre_full_r = (since_arm_r >= PRETRIG).
+                if since_arm_r + 1 >= resize(pretrig_len_r, since_arm_r'length)
+                then
+                    pre_full_r <= '1';
+                end if;
             end if;
 
             if arm_s = '1' then
@@ -1671,6 +1726,15 @@ begin
                 -- Restart the contiguity count with the capture.
                 since_arm_r     <= (others => '0');
                 pretrig_valid_r <= (others => '0');
+                -- REA-P2.37: since_arm restarts at 0, so the window is full
+                -- at once only for PRETRIG = 0.
+                if unsigned(pretrig_len_i) = 0 then
+                    pre_full_r <= '1';
+                else
+                    pre_full_r <= '0';
+                end if;
+                no_holdoff_r <= no_holdoff_i;
+                force_pend_r <= '0';
                 post_count_r   <= (others => '0');
                 post_full_r    <= '0';
                 -- REA-P2.11: the window is full at post_count >= POSTTRIG, or
@@ -1826,12 +1890,19 @@ begin
             -- triggered=0). The arm/reset branch must fully own that cycle.
             if armed_r = '1' and triggered_r = '0' and done_r = '0'
                and arm_s = '0' and reset_s = '0' then
-                if local_fire_pipe = '1' or trig_in_s = '1'
-                   or force_s = '1' then
+                -- REA-P2.37: local_fire_pipe is already held off (its sample
+                -- entered the pipeline only when trig_ready); the unpipelined
+                -- sources are gated here. trigger_i during the fill is dropped;
+                -- a force is held in force_pend_r until trig_ready.
+                if local_fire_pipe = '1'
+                   or (trig_ready = '1' and (trig_in_s = '1' or force_s = '1'
+                                             or force_pend_r = '1')) then
                     triggered_r <= '1';
+                    force_pend_r <= '0';
                     -- REA-P2.28: a pattern hit in the same cycle wins the
                     -- trigger cell (below), so the capture is not forced.
-                    forced_r <= force_s and not local_fire_pipe;
+                    forced_r <= (force_s or force_pend_r)
+                                and not local_fire_pipe;
                     -- RTL-T1.16: freeze the contiguity figure AT the trigger.
                     -- Cells beyond this are pre-arm residue, not context.
                     --
@@ -1908,6 +1979,11 @@ begin
                         -- premature comparator-only hit. RTL-P3.266.
                         trigger_out_r <= '1';
                     end if;
+                elsif force_s = '1' then
+                    -- REA-P2.37: a force during the pretrigger fill is held,
+                    -- not dropped (a dropped force would leave the host
+                    -- waiting for a capture that never comes).
+                    force_pend_r <= '1';
                 end if;
             end if;
 

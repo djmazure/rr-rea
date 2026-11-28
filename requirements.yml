@@ -234,7 +234,7 @@ functional_contract:
     spec: [{ doc: SPEC.md, clause: "SW Interface Contract (frozen)" }]
     desc: >-
       VERSION (0x00, RO) SHALL read the exact current feature-tier magic
-      0x52454113 (v0.19, REA-P2.32 G_ARM_AT_RESET and STATUS[10] armed_at_reset; v0.17 added REA-P2.28 CTRL[2] force-trigger and STATUS[9] forced, v0.15 the REA-P3.7 sequencer register window, v0.13 TRIG_LATENCY, v0.11 storage qualification). The value is a protocol discriminator, not an
+      0x52454115 (v0.21, REA-P2.37 pretrigger hold-off and TRIG_MODE bit[9] no_holdoff; v0.19 added REA-P2.32 G_ARM_AT_RESET and STATUS[10] armed_at_reset, v0.17 REA-P2.28 CTRL[2] force-trigger and STATUS[9] forced, v0.15 the REA-P3.7 sequencer register window, v0.13 TRIG_LATENCY, v0.11 storage qualification). The value is a protocol discriminator, not an
       inferred string or a mutable register. The tier byte is ODD by
       permanent contract (REA-REQ-806) — the one-read odd-VERSION probe
       is how a wide-readback miscompile is detected (RTL-P1.96).
@@ -534,8 +534,8 @@ functional_contract:
       FEATURES[19] (readback_integrity) is derived from the same elaboration
       constant (C_HAS_READBACK_INTEGRITY) whose generate produces the sweep
       logic — never hand-set — preserving the generic-derived fingerprint
-      invariant. VERSION reads the current tier magic (0x52454113 since
-      REA-P2.32); the tier byte is
+      invariant. VERSION reads the current tier magic (0x52454115 since
+      REA-P2.37); the tier byte is
       ODD (structural test: VERSION bit0 = 1, permanent contract for the
       odd-VERSION acceptance probe).
   - id: REA-REQ-807
@@ -1017,7 +1017,7 @@ functional_contract:
       dropped and such a page reads 0. FEATURES[22] SHALL read 1 exactly when
       G_QUAL_CONDS > 0 and FEATURES[27:24] SHALL read G_QUAL_CONDS (both
       derived from the generic, never hand-set). VERSION SHALL read the current tier
-      magic (0x52454113 since REA-P2.32; tier byte stays odd, REA-REQ-806).
+      magic (0x52454115 since REA-P2.37; tier byte stays odd, REA-REQ-806).
   - id: REA-REQ-959
     kind: behavioral
     spec: [{ doc: SPEC.md, clause: "Storage qualification (REA-P2.7)" }]
@@ -1121,7 +1121,7 @@ functional_contract:
       rr_rea_intel SHALL pass G_DR_GUARD to rr_rea_top, and FEATURES[31]
       SHALL read 1 iff the register door is the guarded JTAG DR (G_DR_GUARD
       and G_REG_IFACE = "jtag"), else 0. Read through the wrapper with
-      50-bit guarded frames, VERSION SHALL read exactly 0x52454113, and an
+      50-bit guarded frames, VERSION SHALL read exactly 0x52454115, and an
       odd value written to a RW register SHALL read back exactly.
   - id: REA-REQ-970
     kind: behavioral
@@ -1173,7 +1173,7 @@ functional_contract:
       CTRL bit[2] and 0 after a capture triggered by the pattern; arm and soft
       reset SHALL clear it. A forced trigger SHALL NOT signal trigger_o (no
       FSM pulse, no rr_rea_top toggle). VERSION
-      SHALL read the current tier magic (0x52454113 since REA-P2.32; introduced
+      SHALL read the current tier magic (0x52454115 since REA-P2.37; introduced
       in v0.17), since FEATURES has no free bit.
 
   # ── REA-P2.29 cross-core trigger ports (trigger_i, trigger_pulse_o) ───
@@ -1250,7 +1250,8 @@ functional_contract:
       STATUS[10], the next selftest fill SHALL be accepted. Every vendor wrapper
       (rr_rea_xilinx7, rr_rea_intel, rr_rea_microchip / rr_rea_jtag_microchip)
       SHALL pass G_ARM_AT_RESET and the G_RESET_* generics through to
-      rr_rea_top. VERSION SHALL read 0x52454113 (v0.19).
+      rr_rea_top. VERSION SHALL read the current tier magic (0x52454115 since
+      REA-P2.37; introduced in v0.19).
 
   # ── REA-P2.33 boot capture behind the AXI4-Lite door; no unconfigured arm ──
   - id: REA-REQ-979
@@ -1284,3 +1285,37 @@ functional_contract:
       (the RTL-P2.895 pattern), plus a readable assert. Legal neighbours (a
       non-empty mask, a non-EQ op, the external pin ANDed in, G_ARM_AT_RESET =
       false with every G_RESET_* at 0) SHALL still elaborate.
+
+  # ── REA-P2.37 pretrigger hold-off (TRIG_MODE bit[9] no_holdoff, v0.21) ──
+  - id: REA-REQ-981
+    kind: negative
+    spec: [{ doc: SPEC.md, clause: "Pretrigger hold-off (`TRIG_MODE` bit[9], REA-P2.37)" }]
+    desc: >-
+      With TRIG_MODE bit[9] (no_holdoff) = 0, its reset value and the value
+      every host that writes TRIG_MODE without knowing the bit leaves, an armed
+      core SHALL NOT take a trigger before PRETRIG samples have been stored
+      since the arm. A trigger condition that holds on a sample with fewer than
+      PRETRIG stored samples since the arm (the single comparator, an edge
+      op, the comparator array, a sequencer stage, the external pin, or a
+      trigger_i pulse) SHALL be ignored, not accepted and not held, so that a
+      later sample's condition is taken instead. The trigger cell SHALL then
+      have exactly PRETRIG samples, all stored after the arm and contiguous,
+      before it in the window read from START_PTR, and PRETRIG_VALID SHALL
+      equal PRETRIG. A CTRL[2] force that lands during the fill SHALL be held
+      and taken on the first sample with PRETRIG stored samples before it
+      (STATUS forced, PRETRIG_VALID = PRETRIG); arm and soft reset SHALL
+      discard a held force. The hold-off applies to a G_ARM_AT_RESET boot
+      capture too, with bit[9] taken from G_RESET_TRIG_MODE.
+  - id: REA-REQ-982
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Pretrigger hold-off (`TRIG_MODE` bit[9], REA-P2.37)" }]
+    desc: >-
+      TRIG_MODE bit[9] = 1, latched on arm, SHALL disable the hold-off: the
+      core SHALL take a trigger as soon as it is armed, as before v0.21, and
+      PRETRIG_VALID SHALL count the pre-trigger cells stored after the arm
+      (REA-REQ-963), so a host can see a short window. TRIG_MODE SHALL read
+      bit[9] back as written. Because FEATURES has no free bit, VERSION SHALL
+      read the v0.21 tier magic 0x52454115, the first tier with the hold-off; a
+      host SHALL set bit[9] only on a core whose VERSION is at least that, and
+      on an older core SHALL treat a window with PRETRIG_VALID < PRETRIG as
+      short.

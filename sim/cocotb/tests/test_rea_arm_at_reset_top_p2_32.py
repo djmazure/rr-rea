@@ -10,7 +10,7 @@ samples, freezes the window, and runs its readback-integrity CRC sweep.
 
 When the host later attaches (starts TCK) and performs ONLY register reads
 (zero register writes), it reads:
-- VERSION (0x00) = 0x52454113 (v0.19)
+- VERSION (0x00) = 0x52454115 (v0.21; v0.19 added this feature)
 - STATUS (0x08): done=1, triggered=1, armed=0, crc_valid=1, armed_at_reset=1 (bit 10)
 - PRETRIG (0x14), POSTTRIG (0x18), CAPTURE_LEN (0x1C), TRIG_MODE (0x20),
   TRIG_VALUE (0x24), TRIG_MASK (0x28), PRETRIG_VALID (0xF0), START_PTR (0xC8)
@@ -104,7 +104,7 @@ STATUS_SELFTEST_REFUSED = 1 << 7
 STATUS_FORCED = 1 << 9
 STATUS_ARMED_AT_RESET = 1 << 10
 
-VERSION_V0_19 = 0x52454113
+VERSION_V0_19 = 0x52454115  # current tier; v0.19 introduced the boot capture
 
 # Hard-coded expected 19-sample boot window around RESET_TRIG_VALUE = 0x124:
 # 8 pre-trigger samples (0x11C..0x123), trigger cell 0x124 at index 8, and

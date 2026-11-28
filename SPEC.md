@@ -1,4 +1,4 @@
-# `rr_rea` — RouteRTL Embedded Analyzer (REA) Spec (register map v0.19)
+# `rr_rea` — RouteRTL Embedded Analyzer (REA) Spec (register map v0.21)
 
 ## What it is
 Architected vendor-neutral on-chip logic analyzer IP, JTAG-attached. Ships three vendor JTAG wrappers: Xilinx 7-series (`rr_rea_jtag_xilinx7`, BSCANE2-based), Intel/Altera (`rr_rea_jtag_intel`, `sld_virtual_jtag`-based) and Microchip PolarFire / PolarFire SoC (`rr_rea_jtag_microchip`, UJTAG-based, since 1.6.0) — selected per-vendor by `ip.yml` `synthesis.sources_per_vendor`. Agilex-family parts auto-route the host transport to QuartusStpJtagd (RTL-P3.747); Arria 10 / Stratix 10 / Cyclone V use the openocd vjtag transport. PolarFire parts use an OpenOCD bridge on the embedded FlashPro5 (RTL-P2.1279). **Frozen 49-bit DR JTAG register interface** at the on-chip layer; on the host side, routertl ships its own first-party client (`REAClient`) that uses the vendored transport for JTAG plumbing only. The seam is clear: routertl owns the capture protocol + register map; the vendored transport owns the JTAG transport layer.
@@ -162,7 +162,7 @@ processes (REA-P2.24, REA-REQ-010).
 
 | Offset | R/W | Name        | Notes |
 |-------:|:---:|:------------|:------|
-| `0x00` | RO  | VERSION     | Magic `0x52454113` ('REA' + v0.19 tier: `G_ARM_AT_RESET` + `G_RESET_*` boot-time armed capture and `STATUS[10]` `armed_at_reset` (REA-P2.32), after v0.17 CTRL[2] force-trigger and STATUS[9] forced (REA-P2.28), the v0.15 multi-stage sequencer's SEQ window and FEATURES[30:28] depth (REA-P3.7), v0.13 TRIG_LATENCY (REA-T2.6) and v0.11 storage qualification; minor tracks features so the host refuses, not silently degrades). Tier byte is ODD by permanent contract. |
+| `0x00` | RO  | VERSION     | Magic `0x52454115` ('REA' + v0.21 tier: the pretrigger hold-off and `TRIG_MODE` bit[9] `no_holdoff` (REA-P2.37), after v0.19 `G_ARM_AT_RESET` + `G_RESET_*` boot-time armed capture and `STATUS[10]` `armed_at_reset` (REA-P2.32), after v0.17 CTRL[2] force-trigger and STATUS[9] forced (REA-P2.28), the v0.15 multi-stage sequencer's SEQ window and FEATURES[30:28] depth (REA-P3.7), v0.13 TRIG_LATENCY (REA-T2.6) and v0.11 storage qualification; minor tracks features so the host refuses, not silently degrades). Tier byte is ODD by permanent contract. |
 | `0x04` | WO  | CTRL        | bit[0]=arm_toggle, bit[1]=reset_toggle, bit[2]=force_trig_toggle (v0.17, REA-P2.28: an armed core triggers on the sample present when the command lands; no-op when idle, triggered or done) |
 | `0x08` | RO  | STATUS      | bit[0]=armed, [1]=triggered, [2]=done, [3]=overflow, [4]=crc_valid, [5]=selftest_busy, [6]=selftest_mode, [7]=selftest_refused, [8]=reserved 0 (host in-reset, RTL-P2.1377), [9]=forced (v0.17, REA-P2.28: this capture's trigger came from CTRL[2], not the pattern; cleared by arm and soft reset), [10]=armed_at_reset (v0.19, REA-P2.32: core came out of reset armed via `G_ARM_AT_RESET`; sticky across the boot capture until cleared by a host CTRL[0] arm or CTRL[1] soft reset) |
 | `0x0C` | RO  | SAMPLE_W    | Synth-time generic |
@@ -170,7 +170,7 @@ processes (REA-P2.24, REA-REQ-010).
 | `0x14` | RW  | PRETRIG     | Pretrigger sample count |
 | `0x18` | RW  | POSTTRIG    | Posttrigger sample count |
 | `0x1C` | RO  | CAPTURE_LEN | = PRETRIG + POSTTRIG + 1 (after `done`) |
-| `0x20` | RW  | TRIG_MODE   | bit[0]=value_match; [1]=seq_en, [2]=array_en, [3]=ext_en, [7:4]=op, [8]=ext_and |
+| `0x20` | RW  | TRIG_MODE   | bit[0]=value_match; [1]=seq_en, [2]=array_en, [3]=ext_en, [7:4]=op, [8]=ext_and, [9]=no_holdoff (v0.21, REA-P2.37: 0, the reset value, = no trigger is taken before `PRETRIG` samples are stored since the arm; 1 = trigger as soon as armed, the pre-v0.21 behaviour) |
 | `0x24` | RW  | TRIG_VALUE  | Comparator value — 32-bit window into word `TRIG_WORD_SEL` |
 | `0x28` | RW  | TRIG_MASK   | Comparator bitmask — 32-bit window into word `TRIG_WORD_SEL` |
 | `0x2C` | RW  | TRIG_WORD_SEL | Bank index for wide TRIG_VALUE/MASK (`G_SAMPLE_W>32`); resets to 0 (RTL-P2.658) |
@@ -201,7 +201,7 @@ processes (REA-P2.24, REA-REQ-010).
 | `0x0040` | RW | SEQ_BASE    | Sequencer window 0x40..0x9F (decodes nothing when `G_TRIG_STAGES = 0`, the default): stage K at `0x40 + 20*K` for K < `G_TRIG_STAGES` — +0 `SEQ_CFG` (count_target [15:0]), +4 `SEQ_VALUE`, +8 `SEQ_MASK` (both paged by `TRIG_WORD_SEL`), +0x0C/+0x10 reserved (REA-P3.7, REA-REQ-607) |
 | `0x100`+ | RO | DATA_BASE  | DEPTH addresses; each returns word `DATA_WORD_SEL` from `DATA_PLANE_SEL` |
 
-`VERSION` is the exact 32-bit protocol magic `0x52454113`. `CAPTURE_LEN`
+`VERSION` is the exact 32-bit protocol magic `0x52454115`. `CAPTURE_LEN`
 updates directly from the configured registers as `PRETRIG + POSTTRIG + 1`
 using 32-bit unsigned arithmetic; the host may read it before arm or done.
 `TIMESTAMP_W` reports the exact synth-time generic. In v0.7 a nonzero value is
@@ -353,7 +353,7 @@ sequencer (REA-P3.7)".
 
 ### Identity / content fingerprint (`FEATURES` 0xD0, `BUILD_ID` 0xD4, RTL-P3.1198)
 
-`VERSION` (0x00) is a **hand-set magic** (`0x52454113` at the v0.19 tier). Its minor
+`VERSION` (0x00) is a **hand-set magic** (`0x52454115` at the v0.21 tier). Its minor
 byte is bumped by hand when the feature tier changes, so a diverged fork — even one
 that dropped a fix or rewrote the capture FSM — copies the magic verbatim and reports
 as canonical.
@@ -512,7 +512,9 @@ without reprogramming the trigger. Writing `CTRL` with bit[2]
 through `rr_rea_pulse_xfer` like ARM and RESET.
 
 - **Armed and waiting.** The core triggers in the sample cycle the pulse
-  arrives, whatever the trigger pattern. The sample stored in that cycle is
+  arrives, whatever the trigger pattern. With the pretrigger hold-off on (the
+  default since v0.21) a force that arrives before `PRETRIG` samples are
+  stored is held until they are (REA-P2.37). The sample stored in that cycle is
   the trigger cell. The `PRETRIG` samples before it are the pre-trigger
   window and `POSTTRIG` sets the post-trigger depth, as for a pattern
   trigger. Decimation and storage qualification still apply to which samples
@@ -538,6 +540,56 @@ come through the comparator. A capture triggered fewer than `PRETRIG +
 TRIG_LATENCY` samples after the arm under-reported its pre-trigger cells by up
 to `TRIG_LATENCY`, and the host trimmed real samples.
 
+### Pretrigger hold-off (`TRIG_MODE` bit[9], REA-P2.37)
+
+The default since v0.21 (`ip.yml` `1.16.0`): an armed core takes **no
+trigger** until `PRETRIG` samples have been stored since the arm. A capture
+then always holds the pre-trigger history the host asked for.
+
+| `TRIG_MODE` bit[9] (`no_holdoff`) | Behaviour |
+|:---:|:---|
+| `0` (reset value; what every host that writes `TRIG_MODE` without the bit leaves) | Hold-off ON. A trigger condition on a sample with fewer than `PRETRIG` stored samples since the arm is ignored. The first condition on a later sample is the trigger. The trigger cell has exactly `PRETRIG` post-arm samples before it, and `PRETRIG_VALID` = `PRETRIG` (REA-REQ-981). |
+| `1` | Hold-off OFF, the pre-v0.21 behaviour. The core triggers as soon as it is armed. `PRETRIG_VALID` counts the post-arm pre-trigger cells, so the host can see a short window (REA-REQ-982). |
+
+- **What is held off.** Every trigger source: the single comparator (edge ops
+  included), the comparator array, the sequencer (its stages do not advance
+  during the fill), the external pin and `trigger_i`. A condition that holds
+  during the fill is ignored, not queued: a `trigger_i` pulse in the fill is
+  dropped, and an edge in the fill is not taken later.
+- **Force.** A `CTRL[2]` force that lands during the fill is held and taken
+  on the first sample after the fill (`STATUS[9]` forced, `PRETRIG_VALID` =
+  `PRETRIG`). Arm and soft reset discard a held force. A force on an idle,
+  triggered or done core is still ignored (REA-REQ-973).
+- **Counts stored samples.** Under decimation or storage qualification the
+  fill is `PRETRIG` **stored** cells, like every other window length.
+- **`PRETRIG = 0`.** No hold-off: the first armed sample can trigger.
+- **Boot capture.** A `G_ARM_AT_RESET` core takes bit[9] from
+  `G_RESET_TRIG_MODE`, so the hold-off is on for it too unless that generic
+  sets bit[9].
+- **Latched on arm.** Write bit[9] while disarmed, like the other enables.
+- **Discovery.** `FEATURES` has no free bit, so the hold-off is advertised by
+  `VERSION` `0x52454115` (v0.21) and later. A host sets bit[9] only on such a
+  core. On an older core there is no hold-off and the bit is ignored: the
+  host compares `PRETRIG_VALID` with the `PRETRIG` it wrote, and a smaller
+  value is a short capture it must report.
+- **Host side is not in this package.** The `rr ila capture` report of the
+  pre-trigger samples and trigger index, the WARNING and non-zero exit on a
+  short capture, `--allow-short-pretrigger`, and the help text are routertl
+  work. This repository holds the core and its register map only.
+
+Why (REA-P2.37, field use 2026-11-22): an edge-trigger capture armed with
+`PRETRIG` 3000 and `POSTTRIG` 1095 took its trigger 964 samples after the arm.
+The host returned 2060 samples instead of 4096, with no warning and exit 0, and
+the event in the missing history was lost. On a repeating signal that happens
+at a random arm phase, so it read as an intermittent instrument fault; two of
+eight captures that night were short.
+
+How (`rr_rea_capture_fsm`): `pre_full_r` is a register kept equal to
+`since_arm >= PRETRIG`. A sample enters the trigger pipeline as a candidate
+only while `pre_full_r` or `no_holdoff` is set, so the pipelined sources need
+no gate in the fire path, and the unpipelined ones (`trigger_i`, force) are
+gated by the same two flops.
+
 ### Cross-core trigger (`trigger_i`, `trigger_o`, `trigger_pulse_o`, REA-P2.29)
 
 One trigger event freezes several REA cores in the same capture, each on its
@@ -546,7 +598,7 @@ three trigger ports, all in its `sample_clk_i` domain:
 
 | Port | Dir | What it is |
 |---|---|---|
-| `trigger_i` | in, default `'0'` | 1-cycle pulse, synchronous to `sample_clk_i`. An armed, untriggered core triggers on the sample stored in that cycle, whatever its trigger pattern. No `TRIG_MODE` bit enables it. Idle, triggered or done: ignored (REA-REQ-400, REA-REQ-975) |
+| `trigger_i` | in, default `'0'` | 1-cycle pulse, synchronous to `sample_clk_i`. An armed, untriggered core triggers on the sample stored in that cycle, whatever its trigger pattern. No `TRIG_MODE` bit enables it. Idle, triggered or done: ignored (REA-REQ-400, REA-REQ-975). During the pretrigger fill with the hold-off on: ignored (REA-P2.37, REA-REQ-981) |
 | `trigger_o` | out | Toggle: flips once per **local** fire (the core's own pattern, after `ext_and`). The level `rr_rea_trig_xbar` expects |
 | `trigger_pulse_o` | out | The same local fire as a pulse, high for exactly one `sample_clk_i` cycle, the cycle before `trigger_o` flips (REA-REQ-976) |
 
@@ -688,13 +740,14 @@ configuration:
   and an `rr ila` report of a capture armed at startup, with a capture mode that
   reads the frozen window without re-arming. Neither exists. Checked against
   routertl `d31a3ea14` on 2026-11-25: `rr schema` has no such key, `sdk/` never
-  names `STATUS[10]` / `armed_at_reset` or `VERSION` `0x52454113`, and
+  names `STATUS[10]` / `armed_at_reset` or `VERSION` `0x52454113`, and <!-- rea-magic:historical -->
   `rr ila capture` always arms the core, which discards a boot capture. Until
   RTL-P2.2187 lands, read a boot capture with register reads only (no `CTRL`
   write).
-- **Discovery.** Runtime feature tier `VERSION` is `0x52454113` (v0.19,
-  `rea_regbank.yml` `0.15.0`, `ip.yml` `1.15.0`; the REA-REQ-980 refusal
-  since `ip.yml` `1.15.2`).
+- **Discovery.** The boot capture arrived with the v0.19 tier
+  (`rea_regbank.yml` `0.15.0`, `ip.yml` `1.15.0`; the REA-REQ-980 refusal
+  since `ip.yml` `1.15.2`); a host gates it on `VERSION` at least that tier.
+  The current tier is `0x52454115` (v0.21, REA-P2.37).
 
 ### Write-side source (`SOURCE` 0x3C, RTL-P2.837)
 
@@ -1184,7 +1237,7 @@ hard-pinned to USER1, so a second core on USER2+ was uncapturable.
   `trigger_out`.
 - `wr_ptr` increments every `sample_clk` cycle while `!done`. **Free-running from reset.** Not gated by `armed`.
 - `arm_pulse` sets `armed <= 1`, clears `triggered/done`. Does **not** touch `wr_ptr`.
-- On the cycle `trigger_hit` fires (and `armed && !triggered`): `trig_ptr <= wr_ptr` AND `triggered <= 1`.
+- On the cycle `trigger_hit` fires (and `armed && !triggered`): `trig_ptr <= wr_ptr` AND `triggered <= 1`. With the pretrigger hold-off on (`TRIG_MODE` bit[9] = 0, the default since v0.21), a sample is a trigger candidate only once `PRETRIG` samples have been stored since the arm (REA-P2.37).
 - After trigger: count `posttrig_len` more cycles, then `done <= 1`, `start_ptr <= (trig_ptr - pretrig_len) mod DEPTH`.
 - On arm: `overflow` asserts when `pretrig_len + max(posttrig_len, TRIG_LATENCY) >= DEPTH`; a legal re-arm or reset clears it. The TRIG_LATENCY samples stored while the trigger pipeline catches up land past the trigger cell whatever POSTTRIG says, so a larger request would overwrite its own oldest pre-trigger cells (REA-T2.6, v0.13). Hosts read TRIG_LATENCY and refuse such a window before arming.
 - `dpram_we` is `!done` (always writes when capture is permitted).

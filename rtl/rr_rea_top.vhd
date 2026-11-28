@@ -234,7 +234,8 @@ architecture rtl of rr_rea_top is
     signal trig_mask_sclk  : std_logic_vector(G_SAMPLE_W - 1 downto 0);
     -- Low 16 bits of TRIG_MODE crossed to sample_clk_i: [7:0] op byte
     -- (P3.644/645) + the enable bits seq[1]/array[2]/ext_en[3], and [8] =
-    -- ext_and combine mode (RTL-P3.266). Widened from 8 → 16 to carry bit 8.
+    -- ext_and combine mode (RTL-P3.266). Widened from 8 → 16 to carry bit 8;
+    -- [9] = no_holdoff (REA-P2.37) rides in the same word.
     signal trig_mode_sclk  : std_logic_vector(15 downto 0);
     signal ext_trig_sclk   : std_logic_vector(0 downto 0);  -- synced board pin
     signal arm_pulse_sclk   : std_logic;
@@ -1012,6 +1013,9 @@ begin
             -- REA-P2.29: the cross-core trigger (rr_rea_trig_xbar pulse).
             trigger_i       => trigger_i,
             force_i         => force_pulse_sclk,
+            -- REA-P2.37: TRIG_MODE bit[9] (CDC'd with the low 16 bits above);
+            -- reset 0 = pretrigger hold-off ON.
+            no_holdoff_i    => trig_mode_sclk(C_TRIG_MODE_BIT_NO_HOLDOFF),
             pretrig_len_i  => pretrig_sclk,
             posttrig_len_i => posttrig_sclk,
             trig_value_i   => trig_value_sclk,
