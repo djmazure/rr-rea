@@ -59,7 +59,7 @@ STATUS_ARMED_AT_RESET = 1 << 10
 
 CORE_RTL = [
     "rr_rea_pkg.vhd", "rr_rea_dpram.vhd", "rr_rea_capture_fsm.vhd",
-    "rr_rea_regbank.vhd", "rr_rea_cdc.vhd", "rr_rea_jtag_iface.vhd",
+    "rr_rea_regbank.vhd", "rr_rea_cdc.vhd", "rr_rea_pulse_xfer.vhd", "rr_rea_jtag_iface.vhd",
     "rr_rea_crc_sweep.vhd", "rr_rea_fill_fsm.vhd", "rr_rea_trust_core.vhd",
     "rr_rea_trig_xbar.vhd", "rr_rea_axis_window.vhd", "rr_rea_top.vhd",
 ]

@@ -23,10 +23,12 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 CDC = REPO / "rtl" / "rr_rea_cdc.vhd"
+# rr_rea_pulse_xfer has its own file since REA-P3.19.
+SYNC_FILES = (CDC, REPO / "rtl" / "rr_rea_pulse_xfer.vhd")
 
 
 def _arch(entity: str) -> str:
-    text = CDC.read_text(encoding="utf-8")
+    text = "\n".join(f.read_text(encoding="utf-8") for f in SYNC_FILES)
     body = text[text.index(f"architecture rtl of {entity}"):]
     return body[:body.index("end architecture")]
 

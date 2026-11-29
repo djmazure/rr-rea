@@ -11,7 +11,7 @@
 
 ip: rr_rea_pulse_xfer
 version: 0.1
-hdl_file: ../rtl/rr_rea_cdc.vhd
+hdl_file: ../rtl/rr_rea_pulse_xfer.vhd
 
 port_contract:
   slaves: []

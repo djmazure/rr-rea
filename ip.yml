@@ -15,9 +15,21 @@
 # THREE INDEPENDENT VERSION SURFACES — they do NOT have to agree, and briefly
 # agreeing on 0.9.0 (RTL-P2.1106) was a coincidence of values, not a contract:
 #
-#   version: below        the PACKAGE version the registry pins   -> 1.15.4
+#   version: below        the PACKAGE version the registry pins   -> 1.15.5
 #   rea_regbank.yml       the REGISTER MAP version                -> 0.15.0
 #   C_REA_VERSION         the on-chip RUNTIME FEATURE TIER        -> 0x52454113
+#
+# 1.15.5 (REA-P3.19) is a PATCH, one entity moved, logic unchanged:
+# rr_rea_pulse_xfer leaves rtl/rr_rea_cdc.vhd for its own file,
+# rtl/rr_rea_pulse_xfer.vhd, listed below right after rr_rea_cdc.vhd. rr reads
+# the FIRST entity of a contract's hdl_file, so requirements/cdc_pulse_xfer.yml
+# could not be checked against the entity while it was the second one in
+# rr_rea_cdc.vhd (`rr sim contract-check` exit 1). A consumer that resolves the
+# package through ip.yml needs nothing; one that lists REA files by hand adds
+# rtl/rr_rea_pulse_xfer.vhd. The source hash behind BUILD_ID changes with the
+# file list, as for any release. The requirements also gained a boundary
+# port_contract and parameters, and the sub-block REQs moved into
+# requirements/<block>.yml.
 #
 # 1.15.4 (REA-T3.4) is a PATCH: GHDL 1.0 (Ubuntu 22.04's ghdl) `--synth`
 # elaborates rr_rea_top again. Since 1.15.0 two synthesis-time constants
@@ -352,7 +364,7 @@
 
 name: rea
 namespace: routertl
-version: 1.15.4
+version: 1.15.5
 description: RouteRTL Embedded Analyzer JTAG logic analyzer IP.
 license: MIT
 library: rr_rea
@@ -374,6 +386,7 @@ hdl:
     - rtl/rr_rea_capture_fsm.vhd
     - rtl/rr_rea_regbank.vhd
     - rtl/rr_rea_cdc.vhd
+    - rtl/rr_rea_pulse_xfer.vhd
     - rtl/rr_rea_jtag_iface.vhd
     - rtl/rr_rea_fill_fsm.vhd
     - rtl/rr_rea_crc_sweep.vhd
@@ -399,6 +412,7 @@ synthesis:
     - rtl/rr_rea_capture_fsm.vhd
     - rtl/rr_rea_regbank.vhd
     - rtl/rr_rea_cdc.vhd
+    - rtl/rr_rea_pulse_xfer.vhd
     - rtl/rr_rea_jtag_iface.vhd
     - rtl/rr_rea_fill_fsm.vhd
     - rtl/rr_rea_crc_sweep.vhd

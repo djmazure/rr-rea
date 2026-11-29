@@ -5,7 +5,7 @@
 #
 # Tests cover REA-REQ-020 (word sync) and REA-REQ-021 (pulse xfer).
 #
-# Two top-level entities live in rr_rea_cdc.vhd; we run two
+# The two entities live in rr_rea_cdc.vhd and rr_rea_pulse_xfer.vhd; we run two
 # independent simulator invocations from the same module — one per
 # top — by parameterizing run_simulation. The cocotb decorators
 # scope which @test() bodies run against which top.
@@ -38,6 +38,7 @@ def _run_against(top: str) -> None:
             "work": [
                 f"{_RTL_DIR}/rr_rea_pkg.vhd",
                 f"{_RTL_DIR}/rr_rea_cdc.vhd",
+                f"{_RTL_DIR}/rr_rea_pulse_xfer.vhd",
             ],
         },
         generics={"G_WIDTH": 16} if top == "rr_rea_sync_word" else {},

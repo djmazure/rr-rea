@@ -201,7 +201,7 @@ async def test_microchip_ujtag_source_write_and_isolation(dut):
 def main():
     """Run simulation for rr_rea_microchip"""
     rtl = [
-        "rr_rea_pkg.vhd", "rr_rea_fill_fsm.vhd", "rr_rea_cdc.vhd",
+        "rr_rea_pkg.vhd", "rr_rea_fill_fsm.vhd", "rr_rea_cdc.vhd", "rr_rea_pulse_xfer.vhd",
         "rr_rea_dpram.vhd", "rr_rea_crc_sweep.vhd", "rr_rea_trust_core.vhd",
         "rr_rea_trig_xbar.vhd", "rr_rea_capture_fsm.vhd",
         "rr_rea_regbank.vhd", "rr_rea_jtag_iface.vhd",

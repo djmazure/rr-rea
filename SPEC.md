@@ -811,7 +811,9 @@ crossing and constrains it in its own XDC.
 
 REA has two clock domains: `sample_clk_i` (the probed design's clock) and the
 register clock (`tck_i` under `G_REG_IFACE = "jtag"`, `reg_clk_i` under
-`"external"`). Every crossing lands on a synchronizer from `rr_rea_cdc.vhd`.
+`"external"`). Every crossing lands on a synchronizer from `rr_rea_cdc.vhd`
+(`rr_rea_sync_word`) or `rr_rea_pulse_xfer.vhd` (`rr_rea_pulse_xfer`, its own
+file since 1.15.5).
 Their destination flops (`s1`, `s2`, ...) carry `ASYNC_REG = "TRUE"`, and
 since 1.8.1 each first stage also carries `syn_safe_cdc` (see "How each tool
 recognises the synchronizers" below):
@@ -1134,7 +1136,8 @@ rr_rea_top                       ← integration
 ├── rr_rea_jtag_xilinx7          ← BSCANE2 wrapper (HARD MACRO; mocked in sim)
 ├── rr_rea_jtag_iface            ← BSCAN → reg/burst protocol decoder
 ├── rr_rea_regbank               ← register map (jtag_clk domain)
-├── rr_rea_cdc                   ← jtag_clk ↔ sample_clk syncs
+├── rr_rea_cdc                   ← jtag_clk ↔ sample_clk word syncs (rr_rea_sync_word), reset sync
+├── rr_rea_pulse_xfer            ← jtag_clk ↔ sample_clk toggle-pulse transfer
 ├── rr_rea_capture_fsm           ← trigger detect + sliding-window pointer math
 └── rr_rea_dpram (sample buffer) ← BRAM-inferred dual-port
 ```

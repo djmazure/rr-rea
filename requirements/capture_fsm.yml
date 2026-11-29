@@ -243,3 +243,235 @@ functional_contract:
       earlier capture. `pretrig_valid_o` SHALL count the samples STORED after
       the arm and before the trigger cell (capped at PRETRIG), not that
       count minus the trigger pipeline's cycle latency.
+
+  # ── External board-pin trigger (RTL-P3.266) ───────────────────────
+  # Distinct from the trig_xbar trigger_in pulse above (REA-REQ-400/401).
+  # At this block, ext_trigger_i is the pin already synced to sample_clk by
+  # rr_rea_top, and ext_enable_i / ext_and_i are TRIG_MODE bit[3] / bit[8].
+  # test_rea_capture_fsm_ext.py drives these ports on rr_rea_capture_fsm
+  # (REA-P3.19 moved REA-REQ-410..413 here from the root for that reason).
+  - id: REA-REQ-410
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "External board-pin trigger (`TRIG_MODE` bit[3]/bit[8], RTL-P3.266)" }]
+    desc: >-
+      With ext_enable_i=1 and ext_and_i=0 (OR mode; TRIG_MODE ext_en[3]=1,
+      ext_and[8]=0), raising ext_trigger_i alone fires the capture
+      (triggered_o) even when the internal comparator never matches — fire
+      on (internal hit) OR (ext pin).
+
+  - id: REA-REQ-411
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "External board-pin trigger (`TRIG_MODE` bit[3]/bit[8], RTL-P3.266)" }]
+    desc: >-
+      With ext_enable_i=1 and ext_and_i=1 (AND mode; TRIG_MODE ext_en[3]=1,
+      ext_and[8]=1), a permanently-true internal comparator must NOT fire
+      while ext_trigger_i is low, and MUST fire once it rises — fire only on
+      (internal hit) AND (pin).
+
+  - id: REA-REQ-412
+    kind: negative
+    spec: [{ doc: SPEC.md, clause: "External board-pin trigger (`TRIG_MODE` bit[3]/bit[8], RTL-P3.266)" }]
+    desc: >-
+      With ext_enable_i=0 (TRIG_MODE ext_en[3]=0) ext_trigger_i is ignored
+      entirely — a pin held high must not fire the capture (the
+      internal-only path is unchanged when the feature is off; back-compat).
+
+  - id: REA-REQ-413
+    kind: negative
+    spec: [{ doc: SPEC.md, clause: "External board-pin trigger (`TRIG_MODE` bit[3]/bit[8], RTL-P3.266)" }]
+    desc: >-
+      In AND mode, the FSM's `trigger_o` (a one-cycle pulse per local fire)
+      pulses only on the true local fire (comparator AND ext_trigger_i both
+      held) — never on the comparator alone, which by itself does not fire
+      (no premature ping-pong of coupled cores). rr_rea_top carries this
+      pulse out as `trigger_pulse_o` and as the `trigger_o` toggle the
+      trig_xbar expects (REA-REQ-976).
+
+  # ── multi-stage trigger sequencer (REA-P3.7, v0.3) ────────────────
+  # REA-REQ-607 (the SEQ register window) and REA-REQ-608 (the regbank
+  # condition slots reaching the FSM) stay in ../requirements.yml.
+  - id: REA-REQ-600
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Multi-stage trigger sequencer (REA-P3.7)" }]
+    desc: >-
+      With seq_enable_in=0 (default), the FSM honors the legacy
+      trig_value_in / trig_mask_in comparator: a matching probe_in
+      drives triggered identically to v0.1/v0.2 behavior.
+      No regression on REA-REQ-100..106.
+
+  - id: REA-REQ-601
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Multi-stage trigger sequencer (REA-P3.7)" }]
+    desc: >-
+      With G_TRIG_STAGES=N and seq_enable=1, seq_state advances
+      from K to K+1 only when stage K's local comparator (using
+      seq_value_k, seq_mask_k, seq_mode_k against probe_in)
+      matches. seq_state never advances on a stage-K+1 match
+      while seq_state == K.
+
+  - id: REA-REQ-602
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Multi-stage trigger sequencer (REA-P3.7)" }]
+    desc: >-
+      The FINAL stage's local comparator match drives both
+      triggered and trigger_out at the match cycle, then the
+      post-trigger countdown runs unchanged.
+
+  - id: REA-REQ-603
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Multi-stage trigger sequencer (REA-P3.7)" }]
+    desc: >-
+      Each stage's seq_count_target_k, when non-zero, requires
+      that many cumulative matches before advancing. seq_counter_k
+      tracks the matches and resets when seq_state advances past
+      stage K (or on arm_pulse).
+
+  - id: REA-REQ-604
+    kind: negative
+    spec: [{ doc: SPEC.md, clause: "Multi-stage trigger sequencer (REA-P3.7)" }]
+    desc: >-
+      A non-final-stage match must NOT drive triggered or
+      trigger_out. Only the final stage's match drives the
+      capture trigger.
+
+  - id: REA-REQ-605
+    kind: negative
+    spec: [{ doc: SPEC.md, clause: "Multi-stage trigger sequencer (REA-P3.7)" }]
+    desc: >-
+      An out-of-order probe_in pattern that matches a later
+      stage's value while we're still on an earlier stage must
+      NOT fire triggered. Only an in-order traversal advances
+      the sequencer to the final stage.
+
+  - id: REA-REQ-606
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Multi-stage trigger sequencer (REA-P3.7)" }]
+    desc: >-
+      arm_pulse resets seq_state to 0 and clears all seq_counter_k
+      registers. A new arm cycle restarts the sequence from
+      stage 0 regardless of where the previous capture left it.
+
+  # ── rr_rea_capture_fsm trigger-pipe generic (was in the rr_rea_top section) ──
+  - id: REA-REQ-302
+    kind: negative
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      rr_rea_capture_fsm SHALL NOT expose G_TRIGGER_PIPE_STAGES. A derived
+      local fire SHALL preserve `trig_ptr_out` and pulse `trigger_out` once;
+      an independent `trigger_in` pulse remains immediate and MUST NOT drive
+      `trigger_out`.
+
+  # ── trigger-pipeline decomposition (v0.6, RTL-P3.1165) ────────────
+  # REA-REQ-323 names the rr_rea_top generic interface as well and
+  # stays in ../requirements.yml.
+  - id: REA-REQ-320
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      The local comparator pipeline stage count SHALL be internally derived,
+      never supplied by a user-facing depth generic. C_SLICE_W is a FIXED
+      internal constant (C_SLICE_W=8), not a generic: the compare/reduce
+      structure (slice count, carry-chain depth, reduction fan-in) is
+      generated against it, so exposing it would only spawn dead if-generate
+      branches for a decision made at design time. With
+      C_WIDTH_STAGES=ceil(G_SAMPLE_W/C_SLICE_W),
+      C_REDUCE_STAGES=ceil_log2(G_TRIG_CONDS), and
+      N=C_WIDTH_STAGES+C_REDUCE_STAGES. N is at least one. The implementation
+      SHALL use exactly N registered compare/reduce stages for a local
+      trigger decision and its sample tag. G_TRIG_STAGES does not contribute
+      reduction depth: sequencer stages are an ordered state dependency, not
+      a simultaneously-reduced fan-in. `triggered` exposes the resulting
+      decision latency and `trig_ptr_out` exposes the accompanying tag.
+
+  - id: REA-REQ-321
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      Each of the N local-comparator stages SHALL perform comparator-tree
+      decomposition, not a decision-only shift: a stage compares or carries
+      forward at most C_SLICE_W (=8) masked probe bits per field and registers
+      its partial result; each condition aggregation level is a registered
+      binary reduction. When the width tree is shallower than C_WIDTH_STAGES,
+      only the narrow root token, edge result, sample tag, and validity state
+      SHALL be aligned through the remaining stages; full-width
+      current/previous operands SHALL NOT be retained per width stage.
+      Post-synthesis netlist plus STA review
+      SHALL demonstrate that every register-to-register trigger-decision-cone
+      path crosses no more than one C_SLICE_W-wide field comparison and one
+      binary reduction level. Arbitrary output-only delay stages fail this
+      requirement; registered transport of later slice operands and alignment
+      of non-array modes across condition-reduction stages are permitted
+      because every derived stage performs compare/reduce work in an active
+      trigger mode. `triggered` is the observable end of this decision cone.
+
+  - id: REA-REQ-322
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      For every derived N, when the local comparator accepts sample S,
+      trig_ptr_out and DPRAM readback SHALL identify S, irrespective of the
+      later cycle on which the pipelined decision is reported. The tag that
+      accompanies every partial result SHALL be the write pointer associated
+      with S, preserving REA-REQ-102 and REA-REQ-103.
+
+  - id: REA-REQ-324
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      No user-facing pipeline-depth generic SHALL remain. The existing scalar
+      ext_trigger_in board-pin input and trigger_in crossbar pulse SHALL NOT
+      alter N or the internal comparator decomposition. Their external-trigger
+      behaviour remains subject to REA-REQ-400, REA-REQ-401, and
+      REA-REQ-410..413; adding a multi-input external-trigger interface is a
+      separate API/CDC contract, not part of internal comparator pipelining.
+
+  - id: REA-REQ-325
+    kind: negative
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      Increasing N through G_SAMPLE_W or G_TRIG_CONDS SHALL
+      NOT change which sampled probe value satisfies a local trigger condition;
+      it may change only the cycle on which the decision is reported. It SHALL
+      NOT introduce a trigger-sample offset in trig_ptr_out or DPRAM readback.
+
+  # ── trigger-pipeline decomposition — per-slice token + sequencer (RTL-P3.1167) ──
+  # Locks the two algorithm decisions the RTL author needs (design-doc open
+  # questions 1 & 3): how EVERY op decomposes across width-slices, and how the
+  # sequencer runs when comparator results are pipeline-delayed.
+  - id: REA-REQ-326
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      The width-slice decomposition SHALL carry a UNIFORM per-slice comparison
+      token so every comparator op decomposes through the same registered
+      reduction tree, not just equality. Each C_SLICE_W-wide masked field-slice
+      emits a lexicographic 3-state token {eq, gt, lt}; two nodes combine
+      ASSOCIATIVELY as eq = eq_hi and eq_lo; gt = gt_hi or (eq_hi and gt_lo);
+      lt = lt_hi or (eq_hi and lt_lo) — a monoid, hence a registered radix-4
+      width tree (two balanced binary levels per stage) followed by narrow
+      result alignment to exactly C_WIDTH_STAGES. At the root EQ=eq, NE=not eq,
+      GT=gt, LT=lt
+      (masked-unsigned, matching REA-REQ-610/611/620/621/630). RISE/FALL ride
+      alongside as a per-slice edge bit (masked cur and not prev for RISE; masked
+      prev and not cur for FALL, from a registered previous sample) reduced by
+      OR. Each registered tree stage crosses at most one C_SLICE_W-wide slice
+      comparison and two combine levels; the separate condition tree crosses one
+      binary reduction level per stage (REA-REQ-321), with `triggered` exposing
+      the final token decision.
+
+  - id: REA-REQ-327
+    kind: behavioral
+    spec: [{ doc: SPEC.md, clause: "Capture FSM contract (the core fix)" }]
+    desc: >-
+      ALL local comparator paths — the legacy single comparator, the
+      G_TRIG_CONDS array, and EACH sequencer stage's local comparator — SHALL be
+      decomposed through the SAME N-stage pipeline, so matches emerge in the same
+      sample order they entered, delayed by a uniform N, each carrying its
+      sample's wr_ptr tag (REA-REQ-322). The sequencer FSM (seq_state advance,
+      per-stage seq_count_target, arm reset — REA-REQ-601..606) SHALL run on this
+      order-preserved, delayed match stream: a later sample's match MUST NOT
+      advance or fire a stage before an earlier sample's result is consumed.
+      Because the pipeline only adds uniform latency (never reordering), the
+      captured window, the selected sample and the pointer tag are identical to
+      the combinational design (REA-REQ-325); only the `triggered` report cycle
+      moves.

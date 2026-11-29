@@ -100,7 +100,9 @@ def test_selector_entities_exist_and_first_stage_is_s1():
     syncs = [k for k in kinds if k in ("rr_rea_sync_word", "rr_rea_pulse_xfer")]
     assert len(syncs) >= 20, f"found only {len(syncs)} synchronizers — parser drift?"
     cdc = _strip_vhdl_comments(
-        (REPO / "rtl" / "rr_rea_cdc.vhd").read_text(encoding="utf-8"))
+        "\n".join((REPO / "rtl" / f).read_text(encoding="utf-8")
+                  # rr_rea_pulse_xfer has its own file since REA-P3.19.
+                  for f in ("rr_rea_cdc.vhd", "rr_rea_pulse_xfer.vhd")))
     declared = set(re.findall(r"^\s*entity\s+(\w+)\s+is", cdc, re.M | re.I))
     for entity in ("rr_rea_sync_word", "rr_rea_pulse_xfer"):
         assert entity in declared, f"{entity} renamed — the SDC matches nothing"

@@ -88,7 +88,9 @@ def test_every_rr_rea_top_synchronizer_matches_the_xdc_selector():
         f"synchronizer instance(s) {stray} are not named u_cdc_* — "
         f"rr_rea_scoped.xdc's set_max_delay would not reach them")
     cdc = _strip_vhdl_comments(
-        (REPO / "rtl" / "rr_rea_cdc.vhd").read_text(encoding="utf-8"))
+        "\n".join((REPO / "rtl" / f).read_text(encoding="utf-8")
+                  # rr_rea_pulse_xfer has its own file since REA-P3.19.
+                  for f in ("rr_rea_cdc.vhd", "rr_rea_pulse_xfer.vhd")))
     for entity in ("rr_rea_sync_word", "rr_rea_pulse_xfer"):
         arch = cdc[cdc.index(f"architecture rtl of {entity}"):]
         arch = arch[:arch.index("end architecture")]

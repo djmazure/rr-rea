@@ -140,7 +140,11 @@ The existing RTL is the reference — match it. Salient conventions:
   `rr_rea_top` goes in `requirements.yml`. When a port or generic of
   `rr_rea_top` or of a block changes, update that contract's `port_contract`
   and `parameters` in the same change: `tests/test_contract_shape_p3_19.py`
-  fails until you do.
+  fails until you do. rr checks a block contract against the FIRST entity of
+  its `hdl_file`, so a block with a contract has its own file
+  (`rr_rea_pulse_xfer` left `rr_rea_cdc.vhd` for that reason, ip 1.15.5).
+  The same test fails when a REQ in the root is tagged only by benches whose
+  DUT is a block that has a contract.
 - **Register addresses are single-sourced in `rea_regbank.yml`.** The
   `C_REGBANK_ADDR_*` constants in `rr_rea_pkg.vhd` live in a generated
   `REGBANK_ADDRESSES` marker block — regen via `rr regbank generate`, never

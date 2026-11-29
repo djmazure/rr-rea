@@ -39,6 +39,7 @@ def main() -> None:
             "work": [
                 f"{_RTL_DIR}/rr_rea_pkg.vhd",
                 f"{_RTL_DIR}/rr_rea_cdc.vhd",
+                f"{_RTL_DIR}/rr_rea_pulse_xfer.vhd",
                 f"{_RTL_DIR}/rr_rea_trig_xbar.vhd",
             ],
         },
