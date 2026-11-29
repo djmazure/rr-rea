@@ -511,11 +511,13 @@ without reprogramming the trigger. Writing `CTRL` with bit[2]
 (`C_CTRL_BIT_FORCE_TRIG`) set flips a toggle that crosses to `sample_clk_i`
 through `rr_rea_pulse_xfer` like ARM and RESET.
 
-- **Armed and waiting.** The core triggers in the sample cycle the pulse
-  arrives, whatever the trigger pattern. With the pretrigger hold-off on (the
-  default since v0.21) a force that arrives before `PRETRIG` samples are
-  stored is held until they are (REA-P2.37). The sample stored in that cycle is
-  the trigger cell. The `PRETRIG` samples before it are the pre-trigger
+- **Armed and waiting.** A core that is ready to take a trigger (`PRETRIG`
+  samples already stored since the arm, or `TRIG_MODE` bit[9] `no_holdoff` =
+  1) triggers in the sample cycle the pulse arrives, whatever the trigger
+  pattern, and the sample stored in that cycle is the trigger cell. With the
+  pretrigger hold-off on (the default since v0.21) a force that arrives before
+  `PRETRIG` samples are stored is held until they are, and the first sample
+  after the fill is the trigger cell (REA-P2.37, REA-REQ-981). The `PRETRIG` samples before it are the pre-trigger
   window and `POSTTRIG` sets the post-trigger depth, as for a pattern
   trigger. Decimation and storage qualification still apply to which samples
   are stored. `PRETRIG_VALID` counts the pre-trigger cells written since the
@@ -618,7 +620,12 @@ u_xbar : entity rr_rea.rr_rea_trig_xbar
               pulse_b_o => xin_b);                                        -- u_b.trigger_i
 ```
 
-Arm every coupled core before the event, then read each core's window. The
+Arm every coupled core before the event, then read each core's window. With
+the pretrigger hold-off on (the default since v0.21) a receiving core ignores
+a `trigger_i` pulse until it has stored `PRETRIG` samples since its arm
+(REA-REQ-981). Arm it at least `PRETRIG` of its samples before the peer can
+fire, or set its `TRIG_MODE` bit[9] to take the pulse at once with a short
+window. The
 trigger cell of a core triggered through the xbar is that core's own sample a
 few of its clock cycles after the firing core's `trigger_o` flipped (two sync
 flops and an edge flop in `rr_rea_pulse_xfer`). On the nvc test harness it is

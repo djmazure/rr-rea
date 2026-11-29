@@ -61,6 +61,7 @@ ADDR_PRETRIG_VALID = 0xF0
 ADDR_DATA_BASE = 0x100
 
 CTRL_ARM = 1 << 0
+CTRL_RESET = 1 << 1
 CTRL_FORCE_TRIG = 1 << 2
 ARMED, TRIGGERED, DONE = 1 << 0, 1 << 1, 1 << 2
 FORCED = 1 << 9
@@ -385,6 +386,77 @@ async def test_rea_req_981_trigger_i_in_fill_is_ignored(dut):
         f"before the trigger: {[hex(c) for c in cells]}")
     assert status & STATUS_CAPTURE_BITS == TRIGGERED | DONE, (
         f"{req}: STATUS=0x{status:03X}, want triggered|done")
+
+
+# A held force is discarded when the capture it was held for is abandoned
+# (REA-REQ-981). The capture under test uses a pattern that never matches, so
+# after the abandon nothing but a leaked force can trigger it. PRETRIG is long
+# (400 samples, 40 us) so the force is still held when the abandon lands.
+DISCARD_PRETRIG = 400
+
+
+async def _held_force_then(dut, probe: Probe, req: str, abandon: list[int]) -> int:
+    """Arm with a long fill, force inside it, then write the `abandon` CTRL
+    words (re-arm, or soft reset then arm). Return STATUS read after the
+    second capture's whole fill plus margin has been stored."""
+    await _freeze_stale_ring(dut, probe)
+    await _configure(dut, TRIG_MODE_EQ, value=0x000, mask=0xFFF,
+                     pretrig=DISCARD_PRETRIG)                   # never matches
+    await _arm(dut, probe)
+    await _jtag_write(dut, ADDR_CTRL, CTRL_FORCE_TRIG)  # lands ~13 samples in
+    version = await _jtag_read(dut, ADDR_VERSION)
+    if version >= VERSION_V0_21:
+        # Without the hold-off there is nothing held, and this test checks
+        # only that a later capture is not forced.
+        status = await _status(dut)
+        assert status & STATUS_CAPTURE_BITS == ARMED, (
+            f"{req}: precondition: the force should still be held ~40 samples "
+            f"into a {DISCARD_PRETRIG}-sample fill, STATUS=0x{status:03X}")
+    for word in abandon:
+        await _jtag_write(dut, ADDR_CTRL, word)
+    await ClockCycles(dut.sample_clk_i, DISCARD_PRETRIG + POSTTRIG + 200)
+    return await _status(dut)
+
+
+async def _still_takes_a_new_force(dut, req: str) -> None:
+    await _jtag_write(dut, ADDR_CTRL, CTRL_FORCE_TRIG)
+    status = await _wait_done(dut, req)
+    assert status & STATUS_CAPTURE_BITS == TRIGGERED | DONE | FORCED, (
+        f"{req}: a force after the fill should complete the capture, "
+        f"STATUS=0x{status:03X}")
+
+
+@cocotb.test()
+@requires("REA-REQ-981")
+async def test_rea_req_981_rearm_discards_held_force(dut):
+    """Arm, force during the fill (held), re-arm before the fill completes.
+    The new capture is not forced by the old command: it stays armed through
+    its own fill and beyond, and still takes a new force."""
+    req = "REA-REQ-981"
+    probe = await _start(dut)
+    status = await _held_force_then(dut, probe, req, [CTRL_ARM])
+    assert status & STATUS_CAPTURE_BITS == ARMED, (
+        f"{req}: a force held in the fill leaked into the next capture after "
+        f"re-arm: STATUS=0x{status:03X} {DISCARD_PRETRIG + POSTTRIG + 200} "
+        "samples after the re-arm with a never-matching pattern, want armed only")
+    await _still_takes_a_new_force(dut, req)
+
+
+@cocotb.test()
+@requires("REA-REQ-981")
+async def test_rea_req_981_soft_reset_discards_held_force(dut):
+    """Arm, force during the fill (held), soft reset, arm again. The new
+    capture is not forced by the old command. The next arm also discards a
+    held force, so at the ports this goes red only when neither discard
+    works."""
+    req = "REA-REQ-981"
+    probe = await _start(dut)
+    status = await _held_force_then(dut, probe, req, [CTRL_RESET, CTRL_ARM])
+    assert status & STATUS_CAPTURE_BITS == ARMED, (
+        f"{req}: a force held in the fill leaked into the next capture after "
+        f"soft reset: STATUS=0x{status:03X} {DISCARD_PRETRIG + POSTTRIG + 200} "
+        "samples after the arm with a never-matching pattern, want armed only")
+    await _still_takes_a_new_force(dut, req)
 
 
 @cocotb.test()

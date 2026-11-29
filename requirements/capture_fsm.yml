@@ -156,9 +156,14 @@ functional_contract:
     kind: behavioral
     spec: [{ doc: SPEC.md, clause: "v0.2 — Cross-domain trigger crossbar (rr_rea_trig_xbar)" }]
     desc: >-
-      An external trigger_in pulse on sample_clk fires the capture
-      exactly like a local trigger_hit — triggered_r asserts and
-      trig_ptr_r captures wr_ptr_r at the same cycle.
+      An external trigger_in pulse on sample_clk, on an armed,
+      untriggered core that is ready to take a trigger (no_holdoff_i
+      = '1' latched at the arm, or PRETRIG samples stored since the
+      arm), fires the capture exactly like a local trigger_hit —
+      triggered_r asserts and trig_ptr_r captures wr_ptr_r at the
+      same cycle. A pulse during the pretrigger hold-off
+      (no_holdoff_i = '0' at the arm and fewer than PRETRIG samples
+      stored) is ignored, not held (REA-REQ-981).
 
   - id: REA-REQ-401
     kind: negative

@@ -1146,16 +1146,23 @@ functional_contract:
     kind: behavioral
     spec: [{ doc: SPEC.md, clause: "Force trigger (`CTRL` bit[2], `STATUS` bit[9], REA-P2.28)" }]
     desc: >-
-      A CTRL (0x04) write with bit[2] set to an ARMED, untriggered core SHALL
-      trigger it in the sample cycle the crossed pulse reaches the capture FSM,
-      whatever the trigger pattern: STATUS[1] SHALL read 1 and, after POSTTRIG
-      more stored samples, STATUS[2] done. The window read from START_PTR
-      SHALL be PRETRIG contiguous samples, the trigger cell (the sample present
-      when the force landed), then POSTTRIG samples. PRETRIG_VALID SHALL equal
-      min(samples stored since the arm before the trigger cell, PRETRIG) in
-      every mode, also when the force lands fewer than PRETRIG samples after
-      the arm: it SHALL NOT subtract the comparator pipeline depth, which an
-      unpipelined trigger never passed through.
+      A CTRL (0x04) write with bit[2] set to an ARMED, untriggered core that
+      is ready to take a trigger, that is TRIG_MODE bit[9] (no_holdoff) = 1 was
+      latched at the arm or PRETRIG samples have already been stored since the
+      arm, SHALL trigger it in the sample cycle the crossed pulse reaches the
+      capture FSM, whatever the trigger pattern: STATUS[1] SHALL read 1 and,
+      after POSTTRIG more stored samples, STATUS[2] done. The window read from
+      START_PTR SHALL be PRETRIG contiguous samples, the trigger cell (the
+      sample present when the force landed), then POSTTRIG samples.
+      PRETRIG_VALID SHALL equal min(samples stored since the arm before the
+      trigger cell, PRETRIG) in every mode; with bit[9] = 1 that holds also
+      when the force lands fewer than PRETRIG samples after the arm: it SHALL
+      NOT subtract the comparator pipeline depth, which an unpipelined trigger
+      never passed through. With bit[9] = 0 (the default) a force that lands
+      before PRETRIG samples are stored is NOT taken in the cycle it lands: it
+      is held and taken as REA-REQ-981 states. At the rr_rea_capture_fsm
+      ports, ready means no_holdoff_i = '1' at the arm or the PRETRIG fill
+      complete.
   - id: REA-REQ-973
     kind: negative
     spec: [{ doc: SPEC.md, clause: "Force trigger (`CTRL` bit[2], `STATUS` bit[9], REA-P2.28)" }]
@@ -1188,13 +1195,19 @@ functional_contract:
       rr_rea_top's trigger_i unchanged. With two rr_rea_top cores on unrelated
       sample clocks coupled through rr_rea_trig_xbar (A.trigger_o ->
       toggle_a_i, pulse_b_o -> B.trigger_i, and the reverse), core B armed on
-      a pattern its probe never presents and core A armed on one it does:
-      when core A fires, rr_rea_trig_xbar SHALL pulse B's trigger_i exactly
-      once, core B SHALL trigger and complete (STATUS triggered|done, not
-      forced), and B's trigger cell SHALL be B's own sample no more than 4 B
-      samples after the one present when A's trigger_o flipped, with a
-      contiguous window around it. Core B's trigger_o SHALL NOT flip, and
-      nothing SHALL reach core A's trigger_i (REA-REQ-401).
+      a pattern its probe never presents and ready to take a trigger (PRETRIG
+      samples stored since B's arm, or TRIG_MODE bit[9] no_holdoff = 1 latched
+      at B's arm), and core A armed on a pattern it does present: when core A
+      fires, rr_rea_trig_xbar SHALL pulse B's trigger_i exactly once, core B
+      SHALL trigger and complete (STATUS triggered|done, not forced), and B's
+      trigger cell SHALL be B's own sample no more than 4 B samples after the
+      one present when A's trigger_o flipped, with a contiguous window around
+      it. Core B's trigger_o SHALL NOT flip, and nothing SHALL reach core A's
+      trigger_i (REA-REQ-401). A pulse that reaches core B during its
+      pretrigger hold-off (bit[9] = 0, fewer than PRETRIG samples stored since
+      its arm) is ignored, not held (REA-REQ-981), so a coupled host arms the
+      receiving core at least PRETRIG samples before the peer can fire, or
+      sets its bit[9].
   - id: REA-REQ-976
     kind: behavioral
     spec: [{ doc: SPEC.md, clause: "Cross-core trigger (`trigger_i`, `trigger_o`, `trigger_pulse_o`, REA-P2.29)" }]
