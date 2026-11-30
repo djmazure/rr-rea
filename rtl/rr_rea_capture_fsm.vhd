@@ -41,13 +41,18 @@
 -- reset arm on a trigger that fires on every sample) and REA-REQ-981..982
 -- (REA-P2.37 pretrigger hold-off) for the test contract.
 --
--- REA-P2.37: with no_holdoff_i = '0' (latched on arm) the core takes no
--- trigger until PRETRIG samples have been stored since the arm. A sample
--- enters the trigger pipeline as a candidate only once pre_full_r is set, so
--- a pattern, sequencer stage, external-pin or edge condition that holds
--- during the fill is ignored, not accepted; trigger_i during the fill is
--- dropped; a force during the fill is held and taken on the first ready
--- sample. The trigger cell then always has PRETRIG post-arm samples before it.
+-- REA-P2.37: with no_holdoff_i = '0' (latched on a host arm) the trigger-
+-- condition matcher takes no trigger until PRETRIG samples have been stored
+-- since the arm. A sample enters the trigger pipeline as a candidate only
+-- once pre_full_r is set, so a pattern, edge, array, sequencer stage or
+-- external-pin condition that holds during the fill is ignored, not
+-- accepted; a trigger_i pulse during the fill is ignored too. The trigger
+-- cell of such a capture always has PRETRIG post-arm samples before it.
+-- Two sources BYPASS the hold-off (MC ruling on REA-P2.37): a CTRL[2] force
+-- triggers in the cycle it lands, and the G_ARM_AT_RESET boot capture runs
+-- with the hold-off off (no_holdoff_r resets to '1'), so a boot event early
+-- after reset deassertion still triggers (REA-REQ-977). Both report the
+-- pre-trigger cells they hold in PRETRIG_VALID.
 
 library ieee;
     use ieee.std_logic_1164.all;
@@ -112,9 +117,10 @@ entity rr_rea_capture_fsm is
 
         -- ── Pretrigger hold-off (REA-P2.37, REA-REQ-981..982) ─────
         -- TRIG_MODE bit[9] (C_TRIG_MODE_BIT_NO_HOLDOFF), latched on arm.
-        -- '0' = hold off every trigger until PRETRIG samples are stored since
-        -- the arm (rr_rea_top drives it from the register, reset 0 = hold-off
-        -- ON). '1' = accept a trigger as soon as armed. The PORT default is '1'
+        -- '0' = hold off the trigger-condition matcher and trigger_i until
+        -- PRETRIG samples are stored since the arm (rr_rea_top drives it from
+        -- the register, reset 0 = hold-off ON). force_i and the boot capture
+        -- bypass it. '1' = accept a trigger as soon as armed. The PORT default is '1'
         -- so a bare rr_rea_capture_fsm keeps its pre-P2.37 behaviour; the
         -- core's default is the register's.
         no_holdoff_i : in std_logic := '1';
@@ -622,16 +628,18 @@ architecture rtl of rr_rea_capture_fsm is
 
     -- REA-P2.37: hold-off state. pre_full_r = (since_arm_r >= PRETRIG), kept
     -- as a register beside since_arm_r so no compare sits in the fire path.
-    constant C_RESET_NO_HOLDOFF : std_logic :=
-        C_RESET_TRIG_MODE_U32(C_TRIG_MODE_BIT_NO_HOLDOFF);
+    -- The boot capture (G_ARM_AT_RESET) bypasses the hold-off: a configured
+    -- boot event triggers with whatever pre-trigger has been stored, and
+    -- PRETRIG_VALID reports that count (REA-REQ-977, REA-REQ-981). With
+    -- G_ARM_AT_RESET = false the value is unused: the first host arm latches
+    -- no_holdoff_i. G_RESET_TRIG_MODE bit[9] is therefore ignored.
+    constant C_RESET_NO_HOLDOFF : std_logic := '1';
     constant C_RESET_PRE_FULL : std_logic :=
         rea_bool_to_sl(to_integer(C_RESET_PRETRIG) = 0);
     signal no_holdoff_r       : std_logic := C_RESET_NO_HOLDOFF;
     signal pre_full_r         : std_logic := C_RESET_PRE_FULL;
-    -- '1' when a trigger may be accepted on this cycle's sample.
+    -- '1' when the matcher or trigger_i may trigger on this cycle's sample.
     signal trig_ready         : std_logic;
-    -- A force that landed during the fill, held until trig_ready.
-    signal force_pend_r       : std_logic := '0';
 
     signal pv_over_r          : std_logic := C_RESET_PV_OVER;
     signal pv_sat             : t_pv;
@@ -1605,7 +1613,6 @@ begin
             since_arm_r      <= (others => '0');
             pre_full_r       <= C_RESET_PRE_FULL;
             no_holdoff_r     <= C_RESET_NO_HOLDOFF;
-            force_pend_r     <= '0';
             pretrig_valid_r  <= (others => '0');
             post_count_r     <= (others => '0');
             post_full_r      <= '0';
@@ -1690,7 +1697,6 @@ begin
                 overflow_r       <= '0';
                 forced_r         <= '0';
                 armed_at_reset_r <= '0';
-                force_pend_r     <= '0';
                 post_count_r     <= (others => '0');
                 post_full_r      <= '0';
                 trigger_out_r    <= '0';
@@ -1734,7 +1740,6 @@ begin
                     pre_full_r <= '0';
                 end if;
                 no_holdoff_r <= no_holdoff_i;
-                force_pend_r <= '0';
                 post_count_r   <= (others => '0');
                 post_full_r    <= '0';
                 -- REA-P2.11: the window is full at post_count >= POSTTRIG, or
@@ -1891,18 +1896,16 @@ begin
             if armed_r = '1' and triggered_r = '0' and done_r = '0'
                and arm_s = '0' and reset_s = '0' then
                 -- REA-P2.37: local_fire_pipe is already held off (its sample
-                -- entered the pipeline only when trig_ready); the unpipelined
-                -- sources are gated here. trigger_i during the fill is dropped;
-                -- a force is held in force_pend_r until trig_ready.
-                if local_fire_pipe = '1'
-                   or (trig_ready = '1' and (trig_in_s = '1' or force_s = '1'
-                                             or force_pend_r = '1')) then
+                -- entered the pipeline only when trig_ready); trigger_i is
+                -- gated here and ignored during the fill. A force BYPASSES
+                -- the hold-off: an explicit host command triggers when it
+                -- lands, and PRETRIG_VALID reports the cells stored so far.
+                if local_fire_pipe = '1' or force_s = '1'
+                   or (trig_ready = '1' and trig_in_s = '1') then
                     triggered_r <= '1';
-                    force_pend_r <= '0';
                     -- REA-P2.28: a pattern hit in the same cycle wins the
                     -- trigger cell (below), so the capture is not forced.
-                    forced_r <= (force_s or force_pend_r)
-                                and not local_fire_pipe;
+                    forced_r <= force_s and not local_fire_pipe;
                     -- RTL-T1.16: freeze the contiguity figure AT the trigger.
                     -- Cells beyond this are pre-arm residue, not context.
                     --
@@ -1979,11 +1982,6 @@ begin
                         -- premature comparator-only hit. RTL-P3.266.
                         trigger_out_r <= '1';
                     end if;
-                elsif force_s = '1' then
-                    -- REA-P2.37: a force during the pretrigger fill is held,
-                    -- not dropped (a dropped force would leave the host
-                    -- waiting for a capture that never comes).
-                    force_pend_r <= '1';
                 end if;
             end if;
 

@@ -223,5 +223,43 @@ async def test_rea_req_972_force_i_fires_armed_core_and_flags_it(dut):
         f"REA-REQ-974: pattern fire pulsed trigger_o {bench.trigger_o_cycles} times, want 1")
 
 
+
+@cocotb.test()
+@requires("REA-REQ-972", "REA-REQ-981")
+async def test_rea_req_972_force_i_bypasses_pretrigger_holdoff(dut):
+    """REA-P2.37 (MC ruling F1): a force is an explicit host command and
+    bypasses the pretrigger hold-off. With no_holdoff_i = '0' latched at every
+    arm (hold-off ON), force_i N stores after the arm still triggers in the
+    cycle it arrives, also for N < PRETRIG, with PRETRIG_VALID = min(N,
+    PRETRIG). A trigger_i pulse in the same fill is first shown to be held off,
+    so the bench really has the hold-off on."""
+    req = "REA-REQ-972"
+    bench = await _start(dut)
+    dut.no_holdoff_i.value = 0
+
+    # Precondition: the hold-off is live. trigger_i 3 stores after the arm,
+    # inside PRETRIG = 20, must not trigger.
+    dut.arm_pulse_i.value = 1
+    await RisingEdge(dut.sample_clk_i)
+    dut.arm_pulse_i.value = 0
+    await ClockCycles(dut.sample_clk_i, 3)
+    dut.trigger_i.value = 1
+    await RisingEdge(dut.sample_clk_i)
+    dut.trigger_i.value = 0
+    await ClockCycles(dut.sample_clk_i, 2)
+    await ReadOnly()
+    assert int(dut.triggered_o.value) == 0 and int(dut.armed_o.value) == 1, (
+        "REA-REQ-981: precondition: with no_holdoff_i = 0 a trigger_i pulse 3 "
+        f"stores into a PRETRIG={PRETRIG} fill must be ignored")
+    await RisingEdge(dut.sample_clk_i)
+
+    for got in await _sweep(dut, bench, "force_i", req):
+        assert got["forced"] == 1, (
+            f"REA-REQ-974: forced_o={got['forced']} after a force with the "
+            "hold-off on")
+    assert bench.trigger_o_cycles == 0, (
+        f"REA-REQ-974: a forced trigger pulsed trigger_o {bench.trigger_o_cycles} times")
+
+
 if __name__ == "__main__":
     main()

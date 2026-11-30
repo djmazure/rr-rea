@@ -13,7 +13,10 @@ intermittent instrument fault.
 These tests drive the path a host uses: register writes over JTAG, CTRL arm,
 the probe, and the window read back from START_PTR. The core under test is
 configured the way every existing host configures it (TRIG_MODE written whole,
-bit[9] left 0), so the hold-off is tested at its default.
+bit[9] left 0), so the hold-off is tested at its default. The hold-off applies
+to the trigger-condition matcher and trigger_i; a CTRL[2] force bypasses it
+(MC ruling on REA-P2.37). The boot-capture bypass is tested in
+test_rea_pretrig_holdoff_boot_p2_37.py, which needs G_ARM_AT_RESET.
 
 Oracles are the testbench's own record of what it put on probe_i: a 10-bit
 counter (bit 10 always set, so a cell the probe drove is never 0) and a marker
@@ -61,7 +64,6 @@ ADDR_PRETRIG_VALID = 0xF0
 ADDR_DATA_BASE = 0x100
 
 CTRL_ARM = 1 << 0
-CTRL_RESET = 1 << 1
 CTRL_FORCE_TRIG = 1 << 2
 ARMED, TRIGGERED, DONE = 1 << 0, 1 << 1, 1 << 2
 FORCED = 1 << 9
@@ -287,11 +289,15 @@ async def test_rea_req_982_no_holdoff_bit_takes_the_early_edge(dut):
         f"cells before the early trigger (< PRETRIG={PRETRIG})")
 
 
+# A force BYPASSES the hold-off (MC ruling on REA-P2.37): an explicit host
+# command triggers when it lands, filled or not, and PRETRIG_VALID reports the
+# shorter window (REA-REQ-972, REA-REQ-981).
 @cocotb.test()
-@requires("REA-REQ-981")
-async def test_rea_req_981_force_in_fill_not_taken_before_filled(dut):
+@requires("REA-REQ-981", "REA-REQ-972")
+async def test_rea_req_981_force_in_fill_triggers_at_once(dut):
     """A force that lands early in a long fill (PRETRIG = 400 samples, 40 us)
-    leaves the core armed and untriggered while the fill is still running."""
+    with the hold-off on (TRIG_MODE bit[9] = 0) triggers the core at once:
+    STATUS reads triggered and forced while the fill would still be running."""
     req = "REA-REQ-981"
     pretrig = 400
     probe = await _start(dut)
@@ -302,60 +308,49 @@ async def test_rea_req_981_force_in_fill_not_taken_before_filled(dut):
     await _jtag_write(dut, ADDR_CTRL, CTRL_FORCE_TRIG)  # lands ~13 samples in
     status = await _status(dut)                          # ~30 samples in
     after = probe.count - arm_at
-    assert status & STATUS_CAPTURE_BITS == ARMED, (
-        f"{req}: force taken before the pretrigger window filled: STATUS="
+    assert status & (TRIGGERED | FORCED) == TRIGGERED | FORCED, (
+        f"{req}: force held off by the pretrigger hold-off: STATUS="
         f"0x{status:03X} about {after} samples into a {pretrig}-sample fill, "
-        "want armed only")
-
-
-@cocotb.test()
-@requires("REA-REQ-981")
-async def test_rea_req_981_force_in_fill_still_completes(dut):
-    """A force that lands during the fill is held, not dropped: the capture
-    completes as a forced capture without a second command."""
-    req = "REA-REQ-981"
-    probe = await _start(dut)
-    await _freeze_stale_ring(dut, probe)
-    await _configure(dut, TRIG_MODE_EQ, value=0x000, mask=0xFFF)   # never matches
-
-    await _arm(dut, probe)
-    await _jtag_write(dut, ADDR_CTRL, CTRL_FORCE_TRIG)  # lands ~13 samples in
-    try:
-        status = await _wait_done(dut, req)
-    except AssertionError as err:
-        raise AssertionError(
-            f"{req}: force in the fill was dropped, the capture never "
-            f"completed: {err}") from None
+        "want triggered|forced (a force bypasses the hold-off)")
+    status = await _wait_done(dut, req)
     assert status & STATUS_CAPTURE_BITS == TRIGGERED | DONE | FORCED, (
-        f"{req}: force in the fill was dropped: STATUS=0x{status:03X}, want "
+        f"{req}: STATUS=0x{status:03X} after the force, want "
         "triggered|done|forced")
+    pretrig_valid = await _jtag_read(dut, ADDR_PRETRIG_VALID)
+    assert 0 < pretrig_valid < 40, (
+        f"{req}: PRETRIG_VALID={pretrig_valid}, want the 8..21 post-arm cells "
+        f"stored before the force landed, far below PRETRIG={pretrig}")
 
 
 @cocotb.test()
-@requires("REA-REQ-981")
-async def test_rea_req_981_force_in_fill_is_held_until_filled(dut):
-    """A force that lands during the fill is held, not dropped and not taken
-    early: the capture completes, STATUS reads forced, and every one of the
-    PRETRIG cells before the trigger cell was written after the arm."""
+@requires("REA-REQ-981", "REA-REQ-972")
+async def test_rea_req_981_force_in_fill_reports_short_window(dut):
+    """The window of a force that landed inside the fill is short and says
+    so: the PRETRIG cells before the trigger cell are STALE pre-arm cells then
+    contiguous post-arm cells, and PRETRIG_VALID equals the post-arm count."""
     req = "REA-REQ-981"
     probe = await _start(dut)
     await _freeze_stale_ring(dut, probe)
     await _configure(dut, TRIG_MODE_EQ, value=0x000, mask=0xFFF)   # never matches
 
     await _arm(dut, probe)
-    await _jtag_write(dut, ADDR_CTRL, CTRL_FORCE_TRIG)  # lands ~13 samples in
+    await _jtag_write(dut, ADDR_CTRL, CTRL_FORCE_TRIG)  # lands ~8..21 samples in
     await _wait_done(dut, req)
     cells, pretrig_valid, status = await _window(dut)
 
     assert status & STATUS_CAPTURE_BITS == TRIGGERED | DONE | FORCED, (
-        f"{req}: STATUS=0x{status:03X} after the held force, want "
+        f"{req}: STATUS=0x{status:03X} after the force, want "
         "triggered|done|forced")
-    assert STALE not in cells[:PRETRIG + 1], (
-        f"{req}: force taken before the pretrigger window filled: the "
-        f"pre-trigger window holds STALE pre-arm cells: {[hex(c) for c in cells]}")
-    assert pretrig_valid == PRETRIG and not _counter_gaps(cells), (
-        f"{req}: PRETRIG_VALID={pretrig_valid}, want {PRETRIG}, over a "
-        f"contiguous window: {[hex(c) for c in cells]}")
+    fresh = [i for i, cell in enumerate(cells[:PRETRIG]) if cell != STALE]
+    assert fresh and fresh == list(range(fresh[0], PRETRIG)), (
+        f"{req}: STALE and post-arm cells interleave: {[hex(c) for c in cells]}")
+    assert pretrig_valid == len(fresh) and pretrig_valid < PRETRIG, (
+        f"{req}: force held off by the pretrigger hold-off: PRETRIG_VALID="
+        f"{pretrig_valid} with {len(fresh)} post-arm cells before the trigger "
+        f"cell, want the post-arm count and fewer than PRETRIG={PRETRIG}: "
+        f"{[hex(c) for c in cells]}")
+    assert not _counter_gaps(cells[fresh[0]:]), (
+        f"{req}: the post-arm cells are not contiguous: {[hex(c) for c in cells]}")
 
 
 @cocotb.test()
@@ -386,77 +381,6 @@ async def test_rea_req_981_trigger_i_in_fill_is_ignored(dut):
         f"before the trigger: {[hex(c) for c in cells]}")
     assert status & STATUS_CAPTURE_BITS == TRIGGERED | DONE, (
         f"{req}: STATUS=0x{status:03X}, want triggered|done")
-
-
-# A held force is discarded when the capture it was held for is abandoned
-# (REA-REQ-981). The capture under test uses a pattern that never matches, so
-# after the abandon nothing but a leaked force can trigger it. PRETRIG is long
-# (400 samples, 40 us) so the force is still held when the abandon lands.
-DISCARD_PRETRIG = 400
-
-
-async def _held_force_then(dut, probe: Probe, req: str, abandon: list[int]) -> int:
-    """Arm with a long fill, force inside it, then write the `abandon` CTRL
-    words (re-arm, or soft reset then arm). Return STATUS read after the
-    second capture's whole fill plus margin has been stored."""
-    await _freeze_stale_ring(dut, probe)
-    await _configure(dut, TRIG_MODE_EQ, value=0x000, mask=0xFFF,
-                     pretrig=DISCARD_PRETRIG)                   # never matches
-    await _arm(dut, probe)
-    await _jtag_write(dut, ADDR_CTRL, CTRL_FORCE_TRIG)  # lands ~13 samples in
-    version = await _jtag_read(dut, ADDR_VERSION)
-    if version >= VERSION_V0_21:
-        # Without the hold-off there is nothing held, and this test checks
-        # only that a later capture is not forced.
-        status = await _status(dut)
-        assert status & STATUS_CAPTURE_BITS == ARMED, (
-            f"{req}: precondition: the force should still be held ~40 samples "
-            f"into a {DISCARD_PRETRIG}-sample fill, STATUS=0x{status:03X}")
-    for word in abandon:
-        await _jtag_write(dut, ADDR_CTRL, word)
-    await ClockCycles(dut.sample_clk_i, DISCARD_PRETRIG + POSTTRIG + 200)
-    return await _status(dut)
-
-
-async def _still_takes_a_new_force(dut, req: str) -> None:
-    await _jtag_write(dut, ADDR_CTRL, CTRL_FORCE_TRIG)
-    status = await _wait_done(dut, req)
-    assert status & STATUS_CAPTURE_BITS == TRIGGERED | DONE | FORCED, (
-        f"{req}: a force after the fill should complete the capture, "
-        f"STATUS=0x{status:03X}")
-
-
-@cocotb.test()
-@requires("REA-REQ-981")
-async def test_rea_req_981_rearm_discards_held_force(dut):
-    """Arm, force during the fill (held), re-arm before the fill completes.
-    The new capture is not forced by the old command: it stays armed through
-    its own fill and beyond, and still takes a new force."""
-    req = "REA-REQ-981"
-    probe = await _start(dut)
-    status = await _held_force_then(dut, probe, req, [CTRL_ARM])
-    assert status & STATUS_CAPTURE_BITS == ARMED, (
-        f"{req}: a force held in the fill leaked into the next capture after "
-        f"re-arm: STATUS=0x{status:03X} {DISCARD_PRETRIG + POSTTRIG + 200} "
-        "samples after the re-arm with a never-matching pattern, want armed only")
-    await _still_takes_a_new_force(dut, req)
-
-
-@cocotb.test()
-@requires("REA-REQ-981")
-async def test_rea_req_981_soft_reset_discards_held_force(dut):
-    """Arm, force during the fill (held), soft reset, arm again. The new
-    capture is not forced by the old command. The next arm also discards a
-    held force, so at the ports this goes red only when neither discard
-    works."""
-    req = "REA-REQ-981"
-    probe = await _start(dut)
-    status = await _held_force_then(dut, probe, req, [CTRL_RESET, CTRL_ARM])
-    assert status & STATUS_CAPTURE_BITS == ARMED, (
-        f"{req}: a force held in the fill leaked into the next capture after "
-        f"soft reset: STATUS=0x{status:03X} {DISCARD_PRETRIG + POSTTRIG + 200} "
-        "samples after the arm with a never-matching pattern, want armed only")
-    await _still_takes_a_new_force(dut, req)
 
 
 @cocotb.test()

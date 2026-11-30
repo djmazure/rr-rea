@@ -62,9 +62,6 @@ ARMED, TRIGGERED, DONE = 1 << 0, 1 << 1, 1 << 2
 FORCED = 1 << 9                   # C_STATUS_BIT_FORCED
 STATUS_CAPTURE_BITS = ARMED | TRIGGERED | DONE | FORCED
 VERSION_V0_17 = 0x52454115        # current tier; v0.17 introduced CTRL[2]
-# TRIG_MODE bit[9] (C_TRIG_MODE_BIT_NO_HOLDOFF, REA-P2.37): accept a trigger
-# before PRETRIG samples are stored. Without it a force in the fill is held.
-TRIG_MODE_NO_HOLDOFF = 1 << 9
 
 TCK_NS = 25.0
 STALE = 0xEEE                     # never a counter value (bit 8 set, < 0x200)
@@ -314,11 +311,10 @@ async def test_rea_req_972_force_soon_after_arm_keeps_every_post_arm_cell(dut):
     await _jtag_write(dut, ADDR_CTRL, CTRL_FORCE_TRIG)
     await _wait_done(dut, req)
 
-    # The capture under test: counter on the probe, arm, force at once. Since
-    # REA-P2.37 the core holds a force off until PRETRIG samples are stored,
-    # so the short window this test is about needs the hold-off disabled.
+    # The capture under test: counter on the probe, arm, force at once.
+    # TRIG_MODE keeps bit[9] = 0, the pretrigger hold-off ON (REA-P2.37): a
+    # force bypasses it and still lands inside the fill (REA-REQ-972, 981).
     probe.constant = None
-    await _jtag_write(dut, ADDR_TRIG_MODE, 0x1 | TRIG_MODE_NO_HOLDOFF)
     await _jtag_write(dut, ADDR_CTRL, CTRL_ARM)
     await _jtag_write(dut, ADDR_CTRL, CTRL_FORCE_TRIG)
     status = await _wait_done(dut, req)

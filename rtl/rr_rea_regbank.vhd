@@ -21,7 +21,8 @@
 --   0x18 RW  POSTTRIG
 --   0x1C RO  CAPTURE_LEN   = pretrig + posttrig + 1
 --   0x20 RW  TRIG_MODE     bit[0] = value_match; bit[9] = no_holdoff (REA-P2.37:
---                          reset 0 = no trigger before PRETRIG samples stored)
+--                          reset 0 = no matcher trigger before PRETRIG
+--                          samples stored; a force bypasses it)
 --   0x24 RW  TRIG_VALUE
 --   0x28 RW  TRIG_MASK
 --   0xA0 RW  CHAN_SEL      v0.1: must be 0

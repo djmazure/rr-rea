@@ -28,13 +28,15 @@
 # its trigger 964 samples after the arm, the host returned 2060 samples instead
 # of 4096 with exit 0, and the event in the missing history was lost; on a
 # repeating signal that happens at a random arm phase and reads as an
-# intermittent fault. Every trigger source is held off (comparator, edge ops,
-# array, sequencer, external pin, trigger_i); a condition in the fill is
-# ignored, not queued, and a CTRL[2] force in the fill is held and taken when
-# the fill completes. TRIG_MODE bit[9] (no_holdoff) = 1 restores the old
+# intermittent fault. The trigger-condition matcher (comparator, edge ops,
+# array, sequencer, external pin) and trigger_i are held off; a condition in
+# the fill is ignored, not queued. Two sources bypass the hold-off: a CTRL[2]
+# force triggers when it lands, and a G_ARM_AT_RESET boot capture runs with
+# the hold-off off (G_RESET_TRIG_MODE bit[9] ignored) so an early boot event
+# is still captured; PRETRIG_VALID reports the shorter window for both.
+# TRIG_MODE bit[9] (no_holdoff) = 1 restores the old
 # behaviour; it is disable-sense so the hold-off is on for every host that
-# rewrites TRIG_MODE without knowing the bit, and for a G_ARM_AT_RESET boot
-# capture unless G_RESET_TRIG_MODE sets it. FEATURES has no free bit, so the
+# rewrites TRIG_MODE without knowing the bit. FEATURES has no free bit, so the
 # runtime tier moves 0x52454113 -> 0x52454115 (REA-REQ-913, tier byte stays  # rea-magic:historical
 # odd, REA-REQ-806) and the register map 0.15.0 -> 0.16.0 (a TRIG_MODE bit, no
 # new register). rr_rea_capture_fsm gains no_holdoff_i, default '1' (hold-off
@@ -42,7 +44,7 @@
 # the register. Existing instantiations elaborate unchanged. The rr ila side
 # (report pre-trigger samples and trigger index, warn and exit non-zero on a
 # short capture, --allow-short-pretrigger, set bit[9] only on a v0.21 core) is
-# routertl work.
+# routertl work, RTL-P2.2693.
 #
 # 1.15.5 (REA-P3.19) is a PATCH, one entity moved, logic unchanged:
 # rr_rea_pulse_xfer leaves rtl/rr_rea_cdc.vhd for its own file,

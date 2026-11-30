@@ -91,7 +91,8 @@ package rr_rea_pkg is
     -- STATUS[10] armed_at_reset: the core can come out of reset ARMED and capture
     -- a boot-time transition before the host attaches; next ODD minor again.
     -- v0.21 (REA-P2.37) adds the pretrigger hold-off: an armed core takes no
-    -- trigger until PRETRIG samples have been stored since the arm, unless
+    -- matcher trigger until PRETRIG samples have been stored since the arm
+    -- (a force and the boot capture bypass it), unless
     -- TRIG_MODE bit[9] (C_TRIG_MODE_BIT_NO_HOLDOFF) is set. A trigger semantic
     -- changed and FEATURES has no free bit, so the tier moves to the next ODD
     -- minor and a host gates the bit on VERSION >= 0x52454115.
@@ -339,12 +340,15 @@ package rr_rea_pkg is
 
     -- bit[9]  = no_holdoff (REA-P2.37, v0.21). 0 (reset, and what every host
     --           that writes TRIG_MODE without knowing the bit leaves) = the
-    --           pretrigger HOLD-OFF is ON: an armed core ignores every trigger
-    --           source (pattern, sequencer, external pin, trigger_i) until
-    --           PRETRIG samples have been STORED since the arm, so a capture
-    --           always holds the PRETRIG samples the host asked for. A force
-    --           (CTRL[2]) that lands during the fill is held and taken on the
-    --           first sample after it. 1 = accept a trigger as soon as the core
+    --           pretrigger HOLD-OFF is ON: an armed core's trigger-condition
+    --           matcher (pattern, edge, array, sequencer, external pin) and
+    --           trigger_i take no trigger until PRETRIG samples have been
+    --           STORED since the arm, so a matcher capture always holds the
+    --           PRETRIG samples the host asked for. Two sources BYPASS it: a
+    --           force (CTRL[2]) triggers when it lands, and the G_ARM_AT_RESET
+    --           boot capture runs with the hold-off off (G_RESET_TRIG_MODE
+    --           bit[9] is ignored); PRETRIG_VALID reports what they hold.
+    --           1 = accept a trigger as soon as the core
     --           is armed (the pre-v0.21 behaviour); PRETRIG_VALID then says how
     --           many pre-trigger cells belong to the capture. The bit is
     --           disable-sense on purpose: every existing host rewrites TRIG_MODE
