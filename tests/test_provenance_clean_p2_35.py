@@ -720,6 +720,9 @@ def test_suite_passes_in_a_depth_one_clone(tmp_path):
     # A depth-limited clone (a CI checkout without fetch-depth: 0) lacks the
     # 1.15.4 revision. This file, on this tree's tracked files, must pass
     # there, with only the history test skipped and for that reason.
+    if os.environ.get(NESTED_ENV):
+        pytest.skip(f"{NESTED_ENV} is set: this is the nested run of an "
+                    "enclosing depth-one test, which must not start another")
     dst = tmp_path / "shallow"
     dst.mkdir()
     _run(dst, "init", "-q")
@@ -738,13 +741,20 @@ def test_suite_passes_in_a_depth_one_clone(tmp_path):
 
     def outcomes(repo: Path, tag: str) -> dict[str, str]:
         junit = tmp_path / f"{tag}.xml"
+        # No config file, and this checkout as rootdir and confcutdir: a
+        # pytest.ini or conftest.py in a parent directory (a receipt
+        # runner's, TIC-P2.642) would otherwise become the rootdir, and the
+        # --deselect nodeid would stop matching. NESTED_ENV makes this test
+        # skip in the child whatever the parent tree holds.
+        env = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}
+        env.update({"PYTHONDONTWRITEBYTECODE": "1", NESTED_ENV: "1"})
         subprocess.run(
             [sys.executable, "-m", "pytest", me, "-q",
+             "-c", os.devnull, f"--rootdir={repo}", f"--confcutdir={repo}",
              "-p", "no:cacheprovider",
              "--deselect", f"{me}::test_suite_passes_in_a_depth_one_clone",
              f"--junitxml={junit}"],
-            cwd=repo, capture_output=True, text=True,
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+            cwd=repo, capture_output=True, text=True, env=env)
         out = {}
         for c in ET.parse(junit).iter("testcase"):
             if c.find("skipped") is not None:

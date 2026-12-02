@@ -37,7 +37,10 @@
 # re-wrapped or stripped of comments (VHDL-token digests, not text). It
 # passes in a depth-one clone too; only the check of the digests against the
 # 1.15.4 blob needs full history, and pinned digests of samples of our own
-# hold the normalisation without it. The file lints clean under
+# hold the normalisation without it. Its nested pytest runs take no config
+# file and the checkout as rootdir, so a pytest.ini in a parent directory
+# cannot make them re-run themselves, and REA_P2_35_NESTED stops a nested
+# run from starting another. The file lints clean under
 # esa-vhdl-strict-provisional: the frozen entity name (ESA-V-009) and the
 # frozen G_ / Intel generic names (ESA-V-016) are waived per line, and the
 # u_top sel_i / arst_i ties are declared in contracts/rr_rea_intel/.
