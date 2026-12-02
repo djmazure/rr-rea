@@ -16,9 +16,19 @@
 # THREE INDEPENDENT VERSION SURFACES — they do NOT have to agree, and briefly
 # agreeing on 0.9.0 (RTL-P2.1106) was a coincidence of values, not a contract:
 #
-#   version: below        the PACKAGE version the registry pins   -> 1.16.0
+#   version: below        the PACKAGE version the registry pins   -> 1.16.1
 #   rea_regbank.yml       the REGISTER MAP version                -> 0.16.0
 #   C_REA_VERSION         the on-chip RUNTIME FEATURE TIER        -> 0x52454115
+#
+# 1.16.1 (REA-P2.35) is a PATCH: rtl/rr_rea_jtag_intel.vhd has a new
+# architecture, written from Intel's Virtual JTAG (sld_virtual_jtag)
+# documentation and rr_rea_top's port list. Entity name, generics and ports
+# are unchanged, as are the sld_virtual_jtag parameters (instance index =
+# G_CTRL_CHAIN, auto index off, 1-bit user IR) and the core instance label
+# u_top, so consumers and the host transports need no change. The file
+# carries only the MIT header; tests/test_provenance_clean_p2_35.py fails on
+# any third-party attribution or non-MIT licence line in the shipped tree.
+# No register-map, interface or runtime-tier change.
 #
 # 1.16.0 (REA-P2.37) is a MINOR with a changed DEFAULT: the pretrigger
 # hold-off. An armed core takes no trigger until PRETRIG samples have been
@@ -391,7 +401,7 @@
 
 name: rea
 namespace: routertl
-version: 1.16.0
+version: 1.16.1
 description: RouteRTL Embedded Analyzer JTAG logic analyzer IP.
 license: MIT
 library: rr_rea

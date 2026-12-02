@@ -1,24 +1,44 @@
 -- SPDX-FileCopyrightText: 2026 Daniel J. Mazure
 -- SPDX-License-Identifier: MIT
 --
--- rr_rea_intel — Intel/Altera sld_virtual_jtag wrapper for rr_rea_top.
+-- rr_rea_intel: Intel/Altera JTAG door for rr_rea_top (REA-REQ-966, 967,
+-- 969, 975).
 --
--- Mirrors rr_rea_xilinx7 (BSCANE2 variant). Instantiates Quartus's
--- sld_virtual_jtag megafunction with the given G_CTRL_CHAIN as its
--- sld_instance_index, then wires its virtual TAP signals straight to
--- rr_rea_top. This is the only block in the IP that depends on an
--- Intel vendor primitive.
+-- One sld_virtual_jtag node carries the REA data register. The node is a
+-- virtual TAP behind the Quartus SLD hub: the hub owns the device TAP, decodes
+-- the virtual instruction register (VIR) and drives the virtual_state_* lines
+-- of the addressed node only. This wrapper turns those lines into the
+-- capture / shift / update strobes that rr_rea_top's TAP decoder expects.
 --
--- Ported to VHDL from fpgacapZero v0.3.0 rtl/jtag_tap/jtag_tap_intel.v
--- (Apache-2.0, Leonardo Capossio / bard0). Same pattern, adapted to
--- rr_rea_top's port shape.
+-- Node parameters:
+--   sld_auto_instance_index = "NO", sld_instance_index = G_CTRL_CHAIN. The
+--   host addresses the node by this index (System Console
+--   `-instance_index`, openocd VIR address), so Quartus must not renumber it.
+--   sld_ir_width = 1. The host shifts user IR 0 before every DR scan; the
+--   node has one data register, so ir_in is not decoded (left open) and
+--   ir_out reads 0.
 --
--- Chain selection note: unlike BSCANE2 (which is selected by the
--- USERn IR), each sld_virtual_jtag instance gets its own virtual IR
--- index automatically managed by the sld_node. The G_CTRL_CHAIN
--- generic maps to sld_instance_index (1-based), matching the
--- IR_TABLE_INTEL_VJTAG host-side convention in
--- sdk/cli/rea/transport.py.
+-- Signal map (Intel Virtual JTAG user guide, "virtual_state_*" ports):
+--   tck                -> tck_i      virtual TCK, from altera_reserved_tck
+--   tdi                -> tdi_i
+--   tdo                <- tdo_o      the DR LSB, combinational inside
+--                                    rr_rea_top (REA-T1.1)
+--   virtual_state_cdr  -> capture_i  Capture_DR of this node
+--   virtual_state_sdr  -> shift_en_i Shift_DR of this node
+--   virtual_state_udr  -> update_i   Update_DR of this node
+--   '1'                -> sel_i      the hub already gates the states to the
+--                                    addressed node
+--   '0'                -> arst_i     the node exposes no TAP reset
+--
+-- The component is declared here, not taken from a vendor package, so the
+-- file analyses without Intel libraries. Its ports keep Intel's own names:
+-- Quartus binds a component to the megafunction by port name (Error 13870 if
+-- a name differs, RTL-T1.15). Only the ports used are declared. The sim mock
+-- (sim/cocotb/tests/fixtures/sld_virtual_jtag_mock.vhd) binds to this
+-- declaration in `work`.
+--
+-- Clocking: altera_reserved_tck is declared and its crossings bounded by
+-- constraints/rr_rea_scoped.sdc (REA-P2.12). This file adds no constraint.
 
 library ieee;
     use ieee.std_logic_1164.all;
@@ -91,6 +111,7 @@ end entity;
 
 architecture rtl of rr_rea_intel is
 
+    -- Intel Virtual JTAG megafunction, subset of its ports and parameters.
     component sld_virtual_jtag is
         generic (
             sld_auto_instance_index : string  := "NO";
@@ -98,12 +119,6 @@ architecture rtl of rr_rea_intel is
             sld_ir_width            : integer := 1
         );
         port (
-            -- ESA _i/_o naming STOPS at this boundary: these are the Intel
-            -- megafunction's OWN port names and Quartus binds by name, so
-            -- renaming them makes elaboration fail with
-            --   Error (13870): design entity "sld_virtual_jtag" does not
-            --   contain port "tck_i"
-            -- (RTL-T1.15). Local signal names below keep the ESA suffixes.
             tck               : out std_logic;
             tdi               : out std_logic;
             tdo               : in  std_logic;
@@ -115,22 +130,15 @@ architecture rtl of rr_rea_intel is
         );
     end component;
 
-    signal tck_i      : std_logic;
-    signal tdi_i      : std_logic;
-    signal tdo_o      : std_logic;
-    signal capture_i  : std_logic;
-    signal shift_en_i : std_logic;
-    signal update_i   : std_logic;
-    -- sld_virtual_jtag is selected automatically when its IR matches —
-    -- there is no per-instance SEL output. Tie sel_i high so rr_rea_top's
-    -- TAP-side logic always observes "selected" while the virtual JTAG
-    -- node is active. The capture_i/shift/update_i strobes are themselves
-    -- only asserted by the sld_node when this instance is targeted.
-    signal sel_i      : std_logic := '1';
-    -- sld_virtual_jtag exposes no reset; rely on iface FSM's natural init.
-    signal arst_i     : std_logic := '0';
+    constant C_VIR_W : positive := 1;
 
-    signal ir_in_unused : std_logic_vector(0 downto 0);
+    -- Virtual TAP outputs of the node (tck domain).
+    signal vj_tck : std_logic;
+    signal vj_tdi : std_logic;
+    signal vj_tdo : std_logic;
+    signal vj_cdr : std_logic;
+    signal vj_sdr : std_logic;
+    signal vj_udr : std_logic;
 
 begin
 
@@ -138,17 +146,17 @@ begin
         generic map (
             sld_auto_instance_index => "NO",
             sld_instance_index      => G_CTRL_CHAIN,
-            sld_ir_width            => 1
+            sld_ir_width            => C_VIR_W
         )
         port map (
-            tck               => tck_i,
-            tdi               => tdi_i,
-            tdo               => tdo_o,
-            virtual_state_cdr => capture_i,
-            virtual_state_sdr => shift_en_i,
-            virtual_state_udr => update_i,
-            ir_in             => ir_in_unused,
-            ir_out            => "0"
+            tck               => vj_tck,
+            tdi               => vj_tdi,
+            tdo               => vj_tdo,
+            virtual_state_cdr => vj_cdr,
+            virtual_state_sdr => vj_sdr,
+            virtual_state_udr => vj_udr,
+            ir_in             => open,
+            ir_out            => (others => '0')
         );
 
     u_top : entity work.rr_rea_top
@@ -157,9 +165,9 @@ begin
             G_DEPTH            => G_DEPTH,
             G_TIMESTAMP_W      => G_TIMESTAMP_W,
             G_NUM_CHAN         => G_NUM_CHAN,
+            G_TRIG_CONDS       => G_TRIG_CONDS,
             G_NUM_SOURCE       => G_NUM_SOURCE,
             G_QUAL_CONDS       => G_QUAL_CONDS,
-            G_TRIG_CONDS       => G_TRIG_CONDS,
             G_TRIG_STAGES      => G_TRIG_STAGES,
             G_DR_GUARD         => G_DR_GUARD,
             G_ARM_AT_RESET     => G_ARM_AT_RESET,
@@ -176,22 +184,26 @@ begin
             G_RESET_QUAL_VAL   => G_RESET_QUAL_VAL
         )
         port map (
-            sample_clk_i  => sample_clk_i,
-            sample_rst_i  => sample_rst_i,
-            probe_i    => probe_i,
-            ext_trigger_i => ext_trigger_i,
-            source_o  => source_o,
+            sample_clk_i    => sample_clk_i,
+            sample_rst_i    => sample_rst_i,
+            probe_i         => probe_i,
+            source_o        => source_o,
+            ext_trigger_i   => ext_trigger_i,
             trigger_i       => trigger_i,
+            trigger_o       => trigger_o,
             trigger_pulse_o => trigger_pulse_o,
-            trigger_o => trigger_o,
-            arst_i        => arst_i,
-            tck_i         => tck_i,
-            tdi_i         => tdi_i,
-            tdo_o         => tdo_o,
-            capture_i     => capture_i,
-            shift_en_i    => shift_en_i,
-            update_i      => update_i,
-            sel_i         => sel_i
+            arst_i          => '0',
+            tck_i           => vj_tck,
+            tdi_i           => vj_tdi,
+            tdo_o           => vj_tdo,
+            capture_i       => vj_cdr,
+            shift_en_i      => vj_sdr,
+            update_i        => vj_udr,
+            sel_i           => '1',
+            reg_rdata_o     => open,
+            m_axis_tdata_o  => open,
+            m_axis_tvalid_o => open,
+            m_axis_tlast_o  => open
         );
 
 end architecture;
