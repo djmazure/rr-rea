@@ -40,9 +40,11 @@ file does not match itself.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -338,6 +340,25 @@ def _attribution_hits(
 
 
 SHALLOW_SKIP = "depth-limited clone"
+
+# Set on every pytest that test_suite_passes_in_a_depth_one_clone starts.
+# That test, and the tests below that start a pytest of their own, skip when
+# it is set, so a nested run can never start another one.
+NESTED_ENV = "REA_P2_35_NESTED"
+
+# Set (to its session log) on the pytest that
+# test_suite_terminates_under_a_parent_pytest_ini starts below a planted
+# pytest.ini; inherited by everything that run starts.
+PLANTED_ENV = "REA_P2_35_PLANTED_LOG"
+
+
+def _skip_in_a_nested_run() -> None:
+    """Skip a test that starts a pytest of its own when it is itself running
+    in one: it already ran in the enclosing session."""
+    for var in (NESTED_ENV, PLANTED_ENV):
+        if os.environ.get(var):
+            pytest.skip(f"{var} is set: this is a nested run, and the "
+                        "enclosing session runs this test")
 
 
 def _old_intel(what: str) -> str:
@@ -677,6 +698,24 @@ def test_attribution_scan_reads_symlink_targets(tmp_path):
                for h in _attribution_hits(_tracked_entries(repo)))
 
 
+def _copy_tracked_tree(dst: Path) -> None:
+    """Put this tree's tracked files, as they are on disk, in the git
+    repository ``dst`` and stage them."""
+    for rel, data in _tracked_entries():
+        if data is None:
+            continue
+        f = dst / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        if f.is_symlink() or f.exists():
+            f.unlink()
+        src = REPO / rel
+        if src.is_symlink():
+            os.symlink(os.readlink(src), f)
+        elif src.is_file():
+            shutil.copy2(src, f)
+    _run(dst, "add", "-A")
+
+
 def test_suite_passes_in_a_depth_one_clone(tmp_path):
     # A depth-limited clone (a CI checkout without fetch-depth: 0) lacks the
     # 1.15.4 revision. This file, on this tree's tracked files, must pass
@@ -693,17 +732,7 @@ def test_suite_passes_in_a_depth_one_clone(tmp_path):
     # Anti-vacuity: the scratch repository really is what a CI checkout is.
     assert shallow == "true" and missing, (shallow, missing)
 
-    for rel, data in _tracked_entries():
-        if data is None:
-            continue
-        f = dst / rel
-        f.parent.mkdir(parents=True, exist_ok=True)
-        src = REPO / rel
-        if src.is_symlink():
-            os.symlink(os.readlink(src), f)
-        elif src.is_file():
-            shutil.copy2(src, f)
-    _run(dst, "add", "-A")
+    _copy_tracked_tree(dst)
 
     me = Path(__file__).resolve().relative_to(REPO).as_posix()
 
@@ -744,3 +773,138 @@ def test_suite_passes_in_a_depth_one_clone(tmp_path):
     # Anti-vacuity: the depth-one run reached a history read and skipped it.
     assert any(o.startswith(f"skipped: {SHALLOW_SKIP}")
                for o in shallow_run.values()), shallow_run
+
+
+def test_nested_run_does_not_start_another_depth_one_run(tmp_path,
+                                                         monkeypatch):
+    # The pytest that test_suite_passes_in_a_depth_one_clone starts carries
+    # NESTED_ENV. If that test did not skip there, a child whose --deselect
+    # missed it would start another child, and so on without end.
+    _skip_in_a_nested_run()
+    monkeypatch.setenv(NESTED_ENV, "1")
+    reason = None
+    try:
+        test_suite_passes_in_a_depth_one_clone(tmp_path)
+    except pytest.skip.Exception as e:
+        reason = str(e)
+    assert reason is not None and NESTED_ENV in reason, (
+        f"with {NESTED_ENV} set, test_suite_passes_in_a_depth_one_clone "
+        f"started a nested run instead of skipping (REA-P2.35): {reason!r}")
+
+
+# What a tool that runs checkouts below a directory of its own (the receipt
+# runner, TIC-P2.642) puts in that directory. This repository has no pytest
+# configuration, so a bare pytest started in the checkout takes this
+# pytest.ini as its config and the directory as its rootdir. The conftest
+# logs every session that loads it, and stops a chain of them at depth 3.
+_PLANTED_INI = "[pytest]\naddopts = -p no:cacheprovider\n"
+_PLANTED_CONFTEST = f'''\
+import os
+
+import pytest
+
+
+def pytest_configure(config):
+    depth = int(os.environ.get("REA_P2_35_PLANTED_DEPTH", "0")) + 1
+    os.environ["REA_P2_35_PLANTED_DEPTH"] = str(depth)
+    with open(os.environ["{PLANTED_ENV}"], "a") as log:
+        log.write(f"depth {{depth}} rootdir {{config.rootpath}}\\n")
+    if depth >= 3:
+        pytest.exit("planted conftest: nested pytest depth cap", returncode=7)
+'''
+PLANTED_BUDGET_S = 90
+
+# Loaded through PYTEST_PLUGINS by every pytest the planted run starts, with
+# or without a config file: logs each session's pid, cwd and config file.
+_SESSION_PROBE = """\
+import json
+import os
+
+
+def pytest_configure(config):
+    with open(os.environ["REA_P2_35_PROBE_LOG"], "a") as log:
+        log.write(json.dumps({"pid": os.getpid(), "cwd": os.getcwd(),
+                              "inipath": str(config.inipath)}) + "\\n")
+"""
+
+
+def test_suite_terminates_under_a_parent_pytest_ini(tmp_path):
+    # A copy of this repository, with its history, one directory below a
+    # planted pytest.ini and conftest.py.
+    _skip_in_a_nested_run()
+    plant = tmp_path / "checkouts"
+    copy = plant / "repo"
+    plant.mkdir()
+    (plant / "pytest.ini").write_text(_PLANTED_INI)
+    (plant / "conftest.py").write_text(_PLANTED_CONFTEST)
+    head = _git(REPO, "rev-parse", "HEAD").decode().strip()
+    subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout",
+                    str(REPO), str(copy)], check=True, capture_output=True)
+    _run(copy, "checkout", "-q", "--detach", head)
+    _copy_tracked_tree(copy)
+
+    log = tmp_path / "planted.log"
+    probe = tmp_path / "probe"
+    probe.mkdir()
+    (probe / "rea_p2_35_session_probe.py").write_text(_SESSION_PROBE)
+    probe_log = tmp_path / "sessions.log"
+    env = {k: v for k, v in os.environ.items()
+           if k not in (NESTED_ENV, "PYTEST_ADDOPTS",
+                        "REA_P2_35_PLANTED_DEPTH")}
+    env.update({
+        "PYTHONDONTWRITEBYTECODE": "1", PLANTED_ENV: str(log),
+        "PYTEST_PLUGINS": "rea_p2_35_session_probe",
+        "REA_P2_35_PROBE_LOG": str(probe_log),
+        "PYTHONPATH": os.pathsep.join(
+            [str(probe)] + ([os.environ["PYTHONPATH"]]
+                            if os.environ.get("PYTHONPATH") else []))})
+    me = Path(__file__).resolve().relative_to(REPO).as_posix()
+
+    # Anti-vacuity: a bare pytest in the copy does take the planted
+    # pytest.ini as its config and the planted directory as its rootdir.
+    subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q",
+                    me], cwd=copy, env=env, capture_output=True, timeout=60)
+    bare = log.read_text().splitlines() if log.exists() else []
+    assert bare == [f"depth 1 rootdir {plant}"], bare
+    log.unlink()
+    probe_log.unlink()
+
+    # The depth-one test, run the way the receipt runner runs a selection:
+    # its own rootdir and confcutdir, the planted pytest.ini above it.
+    junit = tmp_path / "planted.xml"
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+         f"--rootdir={copy}", f"--confcutdir={copy}", "-o", "addopts=",
+         f"--junitxml={junit}",
+         f"{me}::test_suite_passes_in_a_depth_one_clone"],
+        cwd=copy, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, start_new_session=True)
+    try:
+        out, _ = proc.communicate(timeout=PLANTED_BUDGET_S)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        out, _ = proc.communicate()
+        raise AssertionError(
+            f"the suite did not finish in {PLANTED_BUDGET_S} s below a "
+            "planted pytest.ini (REA-P2.35); planted sessions:\n  "
+            + (log.read_text() if log.exists() else "none")) from None
+    sessions = [json.loads(line) for line in
+                (probe_log.read_text().splitlines()
+                 if probe_log.exists() else [])]
+    # The run started here is the runner's own session, which does read the
+    # planted pytest.ini (the runner passes no -c); only what it starts is
+    # checked.
+    nested = (log.read_text().splitlines() if log.exists() else []) + [
+        f"pid {x['pid']} config {x['inipath']}" for x in sessions
+        if x["inipath"] == str(plant / "pytest.ini") and x["pid"] != proc.pid]
+    assert not nested, (
+        "a nested pytest took the pytest.ini in the parent directory as its "
+        "config (REA-P2.35):\n  " + "\n  ".join(nested))
+    # Anti-vacuity: the depth-one test did start a nested pytest in the
+    # copy, below the planted pytest.ini. Whether the depth-one test passes
+    # is its own verdict, not this test's.
+    started = [x for x in sessions
+               if x["cwd"] == str(copy) and x["pid"] != proc.pid]
+    assert started, (
+        "no nested pytest started in the copy below the planted pytest.ini; "
+        f"sessions: {sessions}\n" + out[-4000:])
