@@ -54,6 +54,21 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
+
+#: The repository-local variables git exports to a hook it runs (GIT_DIR,
+#: GIT_INDEX_FILE, ...), as `git rev-parse --local-env-vars` names them.
+#: Inherited by a scratch `git init` or `git add`, they make it act on the
+#: repository being pushed instead of the scratch one: in the pre-push gate
+#: of 2026-12-05 a scratch `git init` here tried to rewrite the shared
+#: checkout's .git/config. Every process this file starts runs without them.
+_GIT_LOCAL_VARS = frozenset(subprocess.run(
+    ["git", "rev-parse", "--local-env-vars"], cwd=REPO, capture_output=True,
+    text=True, errors="replace", check=True).stdout.split())
+
+
+def _env() -> dict[str, str]:
+    """os.environ without git's repository-local variables."""
+    return {k: v for k, v in os.environ.items() if k not in _GIT_LOCAL_VARS}
 INTEL = REPO / "rtl" / "rr_rea_jtag_intel.vhd"
 
 # Lower-case needles, split so the literal never appears in this file.
@@ -306,7 +321,7 @@ def _strip_comments(vhdl: str) -> str:
 
 
 def _git(repo: Path, *args: str, data: bytes | None = None) -> bytes:
-    return subprocess.run(["git", *args], cwd=repo, input=data,
+    return subprocess.run(["git", *args], cwd=repo, input=data, env=_env(),
                           capture_output=True, check=True).stdout
 
 
@@ -409,7 +424,7 @@ def _old_intel(what: str) -> str:
     is not shallow and still lacks it."""
     r = subprocess.run(
         ["git", "cat-file", "blob", f"{OLD_REV}:{OLD_INTEL_PATH}"],
-        cwd=REPO, capture_output=True,
+        cwd=REPO, capture_output=True, env=_env(),
     )
     if r.returncode != 0:
         shallow = _git(REPO, "rev-parse", "--is-shallow-repository").strip()
@@ -705,7 +720,8 @@ def test_fragment_normalisation_ignores_layout_only():
 
 
 def _run(repo: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True,
+                   env=_env())
 
 
 def test_attribution_scan_reads_symlink_targets(tmp_path):
@@ -768,10 +784,10 @@ def test_suite_passes_in_a_depth_one_clone(tmp_path):
     _run(dst, "init", "-q")
     _run(dst, "fetch", "-q", "--depth=1", REPO.as_uri(), "HEAD")
     shallow = subprocess.run(
-        ["git", "rev-parse", "--is-shallow-repository"], cwd=dst,
+        ["git", "rev-parse", "--is-shallow-repository"], cwd=dst, env=_env(),
         capture_output=True, text=True, check=True).stdout.strip()
     missing = subprocess.run(["git", "cat-file", "-e", OLD_REV], cwd=dst,
-                             capture_output=True).returncode != 0
+                             env=_env(), capture_output=True).returncode != 0
     # Anti-vacuity: the scratch repository really is what a CI checkout is.
     assert shallow == "true" and missing, (shallow, missing)
 
@@ -786,7 +802,7 @@ def test_suite_passes_in_a_depth_one_clone(tmp_path):
         # runner's, TIC-P2.642) would otherwise become the rootdir, and the
         # --deselect nodeid would stop matching. NESTED_ENV makes this test
         # skip in the child whatever the parent tree holds.
-        env = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}
+        env = {k: v for k, v in _env().items() if k != "PYTEST_ADDOPTS"}
         env.update({"PYTHONDONTWRITEBYTECODE": "1", NESTED_ENV: "1"})
         subprocess.run(
             [sys.executable, "-m", "pytest", me, "-q",
@@ -889,7 +905,8 @@ def test_suite_terminates_under_a_parent_pytest_ini(tmp_path):
     (plant / "conftest.py").write_text(_PLANTED_CONFTEST)
     head = _git(REPO, "rev-parse", "HEAD").decode().strip()
     subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout",
-                    str(REPO), str(copy)], check=True, capture_output=True)
+                    str(REPO), str(copy)], check=True, capture_output=True,
+                   env=_env())
     _run(copy, "checkout", "-q", "--detach", head)
     _copy_tracked_tree(copy)
 
@@ -898,7 +915,7 @@ def test_suite_terminates_under_a_parent_pytest_ini(tmp_path):
     probe.mkdir()
     (probe / "rea_p2_35_session_probe.py").write_text(_SESSION_PROBE)
     probe_log = tmp_path / "sessions.log"
-    env = {k: v for k, v in os.environ.items()
+    env = {k: v for k, v in _env().items()
            if k not in (NESTED_ENV, "PYTEST_ADDOPTS",
                         "REA_P2_35_PLANTED_DEPTH")}
     env.update({
@@ -1121,3 +1138,51 @@ def test_every_vhdl_line_end_ends_a_comment_for_the_reuse_guard(end):
         f"code after a -- comment ended by {end} hides it from the reuse "
         f"guard (REA-P2.35): {len(missed)} of {len(code_fps)} 1.15.4 code "
         f"fingerprints, first {missed[:3]}")
+
+
+def test_the_git_fixtures_leave_the_pushed_repository_alone(tmp_path):
+    """Land refusal of REA-P2.35, 2026-12-05: the pre-push gate runs this
+    file with git's hook variables set, and the scratch repositories of
+    three tests then pointed at the repository being pushed. Run a scratch
+    git fixture of this file under such variables, aimed at a decoy, and the
+    decoy must come out byte-identical."""
+    _skip_in_a_nested_run()
+    decoy = tmp_path / "decoy"
+    decoy.mkdir()
+    clean = _env()
+    for args in (["init", "-q"], ["-c", "user.name=d", "-c", "user.email=d@d",
+                                  "commit", "-q", "--allow-empty", "-m", "d"]):
+        subprocess.run(["git", *args], cwd=decoy, env=clean, check=True,
+                       capture_output=True)
+    (decoy / ".git" / "index").write_bytes(b"")
+    hook_env = {**clean, "GIT_DIR": str(decoy / ".git"),
+                "GIT_INDEX_FILE": str(decoy / ".git" / "index")}
+
+    def state() -> dict[str, bytes]:
+        git = decoy / ".git"
+        return {p.relative_to(git).as_posix(): p.read_bytes()
+                for p in sorted(git.rglob("*")) if p.is_file()}
+
+    before = state()
+    # Positive control: under these variables a dir-less git command does act
+    # on the decoy, wherever it is run.
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    probe = subprocess.run(["git", "rev-parse", "--absolute-git-dir"],
+                           cwd=elsewhere, env=hook_env, capture_output=True,
+                           text=True, errors="replace", check=True)
+    assert probe.stdout.strip() == str(decoy / ".git"), probe.stdout
+
+    me = Path(__file__).resolve().relative_to(REPO).as_posix()
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-c", os.devnull,
+         f"--rootdir={REPO}", f"--confcutdir={REPO}", "-p", "no:cacheprovider",
+         f"{me}::test_attribution_scan_reads_symlink_targets"],
+        cwd=REPO, env={**hook_env, "PYTHONDONTWRITEBYTECODE": "1"},
+        capture_output=True, text=True, errors="replace", timeout=300)
+    changed = sorted(k for k in set(before) | set(state())
+                     if before.get(k) != state().get(k))
+    assert not changed, (
+        f"REA_P2_35_FIXTURE_WROTE_THE_PUSHED_REPO: {changed}\n{run.stdout[-2000:]}")
+    assert run.returncode == 0 and "1 passed" in run.stdout, (
+        f"rc {run.returncode}: {run.stdout[-2000:]}{run.stderr[-1000:]}")
