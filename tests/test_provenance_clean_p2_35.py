@@ -1094,8 +1094,12 @@ def test_every_vhdl_line_end_ends_a_comment_for_the_reuse_guard(end):
     assert len(probe_fp) == 1, probe_fp
     cur = INTEL.read_text(encoding="utf-8")
     path = "rtl/rr_rea_jtag_intel.vhd"
-    ca, _ = _arch_span(cur)
-    at = cur.index("\n", ca) + 1          # inside the architecture
+    # Inside the architecture, found without the lexer under test, so a lexer
+    # that mis-ends comments fails the assertion below, not this lookup.
+    head = re.search(r"(?im)^[ \t]*architecture[ \t]+\w+[ \t]+of[ \t]+rr_rea_intel"
+                     r"[ \t]+is\b[^\n]*\n", cur)
+    assert head, "rr_rea_intel's architecture header not found"
+    at = head.end()
     restored = f"    -- note{sep}    {_PROBE}\n"
     assert _reused([(path, (cur[:at] + restored + cur[at:]).encode())],
                    probe_fp), (
