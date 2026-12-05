@@ -217,6 +217,42 @@ def _fragments(vhdl: str) -> dict[str, str]:
     return out
 
 
+# Longest run of comment words digested by _comment_runs. The longest 1.15.4
+# comment fingerprint is 13 words; the cap only bounds the work per block.
+_MAX_COMMENT_RUN = 64
+
+
+def _comment_runs(vhdl: str) -> dict[str, str]:
+    """digest -> words for every run of consecutive comment words in *vhdl*.
+
+    A comment block is a sequence of comment tokens with no code token
+    between them: adjacent comment lines, or a trailing comment and the
+    comment lines after it. Its words are read in order across the lines,
+    under the comment normalisation of _fragments, and every contiguous run
+    of up to _MAX_COMMENT_RUN of them is digested. So a 1.15.4 comment
+    rewrapped over several lines, or embedded in a longer comment, still
+    yields that comment's digest, which _fragments (one digest per comment
+    line) does not.
+    """
+    out: dict[str, str] = {}
+
+    def flush(words: list[str]) -> None:
+        for i in range(len(words)):
+            for j in range(i + 1, min(len(words), i + _MAX_COMMENT_RUN) + 1):
+                norm = " ".join(words[i:j])
+                out[_digest(norm)] = norm
+        words.clear()
+
+    block: list[str] = []
+    for kind, text, _, _ in _tokens(vhdl):
+        if kind == "comment":
+            block.extend(re.findall(r"\w+", text[2:]))
+        else:
+            flush(block)
+    flush(block)
+    return out
+
+
 def _is_intel_source(vhdl: str) -> bool:
     """True if *vhdl* declares entity rr_rea_intel, or an architecture or a
     configuration of it."""
@@ -243,7 +279,7 @@ def _reused_digests(entries: Iterable[tuple[str, bytes | None]],
         text = data.decode("utf-8", errors="replace")
         if not _is_intel_source(text):
             continue
-        frags = _fragments(text)
+        frags = {**_comment_runs(text), **_fragments(text)}
         for d in frags.keys() & fingerprints:
             hits[f"{rel}: {d}: {frags[d]!r}"] = d
     return hits
@@ -918,3 +954,68 @@ def test_suite_terminates_under_a_parent_pytest_ini(tmp_path):
     assert started, (
         "no nested pytest started in the copy below the planted pytest.ini; "
         f"sessions: {sessions}\n" + out[-4000:])
+
+
+# A comment of our own stands for a restored 1.15.4 comment.
+_OWN_COMMENT = "probe comment of our own that spans several words"
+
+
+def test_reuse_guard_sees_a_comment_rewrapped_over_lines():
+    # History-free: the probe comment's digest under whatever normalisation
+    # _fragments has, so this test checks only which comment text the guard
+    # reads, not how a line is normalised.
+    probe_fp = frozenset(_fragments(f"-- {_OWN_COMMENT}\n"))
+    assert len(probe_fp) == 1, probe_fp
+    cur = INTEL.read_text(encoding="utf-8")
+    path = "rtl/rr_rea_jtag_intel.vhd"
+    assert not _reused([(path, cur.encode())], probe_fp)
+    ca, _ = _arch_span(cur)
+    at = cur.index("\n", ca) + 1          # inside the architecture
+    words = _OWN_COMMENT.split()
+    cases = {
+        "split over two comment lines":
+            f"    -- {' '.join(words[:4])}\n    --   {' '.join(words[4:])}\n",
+        "reflowed over three comment lines":
+            f"-- {' '.join(words[:2])}\n-- {' '.join(words[2:6])}\n"
+            f"--{' '.join(words[6:])}\n",
+        "embedded in a longer comment":
+            f"-- note: {_OWN_COMMENT}, kept for reference\n",
+        "split across a trailing comment and the next line":
+            f"    signal probe_s : std_logic;  -- {' '.join(words[:3])}\n"
+            f"    -- {' '.join(words[3:])}\n",
+    }
+    missed = [name for name, text in cases.items()
+              if not _reused([(path, (cur[:at] + text + cur[at:]).encode())],
+                             probe_fp)]
+    assert not missed, (
+        "a comment rewrapped over lines hides it from the reuse guard "
+        "(REA-P2.35):\n  " + "\n  ".join(missed))
+    # Words separated by code are not one comment.
+    apart = (f"    -- {' '.join(words[:4])}\n    signal probe_s : std_logic;\n"
+             f"    -- {' '.join(words[4:])}\n")
+    assert not _reused([(path, (cur[:at] + apart + cur[at:]).encode())],
+                       probe_fp)
+
+    # With history: each of the 12 1.15.4 comment fingerprints, its words
+    # split over two adjacent comment lines in the shipped architecture, is
+    # found. Only digests are reported; the old text is never printed.
+    old = _old_intel("the rewrapped comment fingerprints")
+    oa, ob = _arch_span(old)
+    frags = _fragments(old[oa:ob])
+    comment_fps = ((set(frags) - set(_fragments(_strip_comments(old[oa:ob]))))
+                   & OLD_ARCH_FINGERPRINTS)
+    assert len(comment_fps) == 12, f"{len(comment_fps)} of the 12"
+    weak = []
+    for d in sorted(comment_fps):
+        w = frags[d].split()
+        assert len(w) >= 2, d
+        k = len(w) // 2
+        text = f"-- {' '.join(w[:k])}\n-- {' '.join(w[k:])}\n"
+        found = set(_reused_digests(
+            [(path, (cur[:at] + text + cur[at:]).encode())]).values())
+        if d not in found:
+            weak.append(d)
+    assert not weak, (
+        "a comment rewrapped over lines hides it from the reuse guard "
+        f"(REA-P2.35): {len(weak)} of 12 1.15.4 comment fingerprints "
+        "missed: " + ", ".join(weak))
