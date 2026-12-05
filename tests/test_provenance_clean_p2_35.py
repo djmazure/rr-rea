@@ -109,8 +109,9 @@ OLD_ARCH_FINGERPRINTS = frozenset({
 
 # VHDL lexical elements, in match order. Whitespace is never a token, so no
 # spacing, indentation or line break reaches a fragment.
+# A comment is a -- line comment or a VHDL-2008 /* ... */ block comment.
 _TOKEN = re.compile(
-    r"(?P<comment>--[^\n]*)"
+    r"(?P<comment>--[^\n]*|/\*(?s:.*?)\*/)"
     r"|(?P<string>\"(?:[^\"\n]|\"\")*\")"
     r"|(?P<char>'.')"
     r"|(?P<word>\\[^\\\n]*\\|\w+(?:#[\w.:]*#)?)"
@@ -1019,3 +1020,59 @@ def test_reuse_guard_sees_a_comment_rewrapped_over_lines():
         "a comment rewrapped over lines hides it from the reuse guard "
         f"(REA-P2.35): {len(weak)} of 12 1.15.4 comment fingerprints "
         "missed: " + ", ".join(weak))
+
+
+def test_reuse_guard_sees_a_comment_in_a_vhdl_2008_block_comment():
+    # VHDL-2008 also has /* ... */ comments (GHDL accepts them under
+    # --std=08). A 1.15.4 comment restored as one must be found like a --
+    # comment (landing refusal of REA-P2.35 at 3a0dfaf).
+    probe_fp = frozenset(_fragments(f"-- {_OWN_COMMENT}\n"))
+    assert len(probe_fp) == 1, probe_fp
+    cur = INTEL.read_text(encoding="utf-8")
+    path = "rtl/rr_rea_jtag_intel.vhd"
+    assert not _reused([(path, cur.encode())], probe_fp)
+    ca, _ = _arch_span(cur)
+    at = cur.index("\n", ca) + 1          # inside the architecture
+    words = _OWN_COMMENT.split()
+    cases = {
+        "on one line": f"    /* {_OWN_COMMENT} */\n",
+        "over two lines":
+            f"    /* {' '.join(words[:4])}\n       {' '.join(words[4:])} */\n",
+        "with a star on each continuation line":
+            f"    /*\n     * {' '.join(words[:3])}\n     * {' '.join(words[3:])}\n     */\n",
+        "after code on the same line":
+            f"    signal probe_s : std_logic; /* {' '.join(words[:3])}\n"
+            f"    {' '.join(words[3:])} */\n",
+    }
+    missed = [name for name, text in cases.items()
+              if not _reused([(path, (cur[:at] + text + cur[at:]).encode())],
+                             probe_fp)]
+    assert not missed, (
+        "a comment written as a VHDL-2008 block comment hides it from the "
+        "reuse guard (REA-P2.35):\n  " + "\n  ".join(missed))
+    # A block comment is a comment: blanked like a -- comment, so its words
+    # never reach the code fragments.
+    assert "probe" not in _strip_comments(f"/* {_OWN_COMMENT}\n probe */ x;")
+
+    # With history: each of the 12 1.15.4 comment fingerprints, its words
+    # split over a two-line block comment in the shipped architecture, is
+    # found. Only digests are reported; the old text is never printed.
+    old = _old_intel("the block-comment fingerprints")
+    oa, ob = _arch_span(old)
+    frags = _fragments(old[oa:ob])
+    comment_fps = ((set(frags) - set(_fragments(_strip_comments(old[oa:ob]))))
+                   & OLD_ARCH_FINGERPRINTS)
+    assert len(comment_fps) == 12, f"{len(comment_fps)} of the 12"
+    weak = []
+    for d in sorted(comment_fps):
+        w = frags[d].split()
+        k = len(w) // 2
+        text = f"/* {' '.join(w[:k])}\n   {' '.join(w[k:])} */\n"
+        found = set(_reused_digests(
+            [(path, (cur[:at] + text + cur[at:]).encode())]).values())
+        if d not in found:
+            weak.append(d)
+    assert not weak, (
+        "a comment written as a VHDL-2008 block comment hides it from the "
+        f"reuse guard (REA-P2.35): {len(weak)} of 12 1.15.4 comment "
+        "fingerprints")
