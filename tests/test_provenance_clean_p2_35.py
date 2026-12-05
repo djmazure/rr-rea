@@ -109,9 +109,12 @@ OLD_ARCH_FINGERPRINTS = frozenset({
 
 # VHDL lexical elements, in match order. Whitespace is never a token, so no
 # spacing, indentation or line break reaches a fragment.
-# A comment is a -- line comment or a VHDL-2008 /* ... */ block comment.
+# A comment is a -- line comment or a VHDL-2008 /* ... */ block comment. A
+# -- comment ends at any VHDL end of line: CR, LF, VT or FF (_LINE_ENDS).
+# String literals and extended identifiers cannot hold one (GHDL rejects it),
+# so their \n stop needs no widening.
 _TOKEN = re.compile(
-    r"(?P<comment>--[^\n]*|/\*(?s:.*?)\*/)"
+    r"(?P<comment>--[^\r\n\v\f]*|/\*(?s:.*?)\*/)"
     r"|(?P<string>\"(?:[^\"\n]|\"\")*\")"
     r"|(?P<char>'.')"
     r"|(?P<word>\\[^\\\n]*\\|\w+(?:#[\w.:]*#)?)"
@@ -1076,3 +1079,41 @@ def test_reuse_guard_sees_a_comment_in_a_vhdl_2008_block_comment():
         "a comment written as a VHDL-2008 block comment hides it from the "
         f"reuse guard (REA-P2.35): {len(weak)} of 12 1.15.4 comment "
         "fingerprints")
+
+
+#: Every VHDL-2008 end of line (LRM 15.3: a format effector other than
+#: horizontal tabulation; CR LF is one end of line). Each ends a -- comment
+#: for GHDL --std=08, so each must end one for the reuse guard.
+_LINE_ENDS = {"LF": "\n", "CR": "\r", "CRLF": "\r\n", "VT": "\v", "FF": "\f"}
+
+
+@pytest.mark.parametrize("end", sorted(_LINE_ENDS))
+def test_every_vhdl_line_end_ends_a_comment_for_the_reuse_guard(end):
+    sep = _LINE_ENDS[end]
+    probe_fp = frozenset(_fragments(_PROBE))
+    assert len(probe_fp) == 1, probe_fp
+    cur = INTEL.read_text(encoding="utf-8")
+    path = "rtl/rr_rea_jtag_intel.vhd"
+    ca, _ = _arch_span(cur)
+    at = cur.index("\n", ca) + 1          # inside the architecture
+    restored = f"    -- note{sep}    {_PROBE}\n"
+    assert _reused([(path, (cur[:at] + restored + cur[at:]).encode())],
+                   probe_fp), (
+        f"code after a -- comment ended by {end} hides it from the reuse "
+        "guard (REA-P2.35)")
+
+    # With history: the whole 1.15.4 architecture, each line after a --
+    # comment ended by this line end, still shows every code fingerprint.
+    # Only digests are reported; the old text is never printed.
+    old = _old_intel(f"the code fingerprints after a {end} comment end")
+    oa, ob = _arch_span(old)
+    code_fps = set(_fragments(_strip_comments(old[oa:ob]))) & OLD_ARCH_FINGERPRINTS
+    assert code_fps, "no 1.15.4 code fingerprint to restore"
+    text = "".join(f"-- note{sep}{line}\n" for line in old[oa:ob].split("\n"))
+    found = set(_reused_digests(
+        [(path, (cur[:at] + text + cur[at:]).encode())]).values())
+    missed = sorted(code_fps - found)
+    assert not missed, (
+        f"code after a -- comment ended by {end} hides it from the reuse "
+        f"guard (REA-P2.35): {len(missed)} of {len(code_fps)} 1.15.4 code "
+        f"fingerprints, first {missed[:3]}")
