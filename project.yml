@@ -1,0 +1,35 @@
+# Development-workspace project.yml for rr_rea.
+#
+# Companion to ip.yml (the publishable contract). Lets a checkout of this
+# repo run the cocotb suite via `rr sim run <test>` with an installed
+# routertl SDK. Hardware target is a Xilinx-7 placeholder — REA is
+# vendor-portable (per-vendor JTAG wrappers in ip.yml sources_per_vendor);
+# real hardware bring-up examples live in the routertl SDK examples
+# (zybo_rea_demo, de25_rea_demo).
+
+project:
+  name: rr_rea
+  top_module: rr_rea_top
+  top_sim: rr_rea_capture_fsm
+
+hardware:
+  vendor: xilinx
+  part: xc7z020clg400-1     # placeholder for sim; see README for HW demos
+  language: vhdl
+
+linting:
+  # REA-T1.1 / AGENTS.md: v0.8 trust-tier RTL is held to the strictest ESA bar
+  # from line one. Pre-existing findings on shipped v0.7 RTL are a tracked
+  # triage backlog, not a land-blocker.
+  profile: esa-vhdl-strict-provisional
+
+simulation:
+  test_dir: sim/cocotb/tests
+  waves_dir: sim/cocotb/waves
+  logs_dir: sim/cocotb/logs
+
+# REA-P2.9: the two capture planes (sample, and timestamp when
+# G_TIMESTAMP_W > 0) are rr_rea_dpram and must infer block RAM. The capture
+# FSM's probe delay lines infer SRLs, not RAM (50 at G_SAMPLE_W 80).
+memories:
+  - { entity: rr_rea_dpram, expect: block_ram }

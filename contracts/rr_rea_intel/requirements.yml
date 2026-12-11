@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 Daniel J. Mazure
+# SPDX-License-Identifier: MIT
+#
+# rr_rea_intel: declared constant ties on its rr_rea_top instance (REA-P2.35).
+#
+# rr linting (RTL-P2.1423) flags a contracted instance input tied to a literal
+# unless the parent declares it here with a reason. The behavioural contract of
+# the core is ../../requirements.yml (ip rr_rea_top); this file only declares
+# the wrapper's two intended ties.
+ip: rr_rea_intel
+version: 0.1
+hdl_file: rtl/rr_rea_jtag_intel.vhd
+
+ties:
+  - instance: u_top
+    port: sel_i
+    reason: >-
+      sld_virtual_jtag has no select output. The SLD hub drives
+      virtual_state_cdr/sdr/udr only for the addressed node, so the capture,
+      shift and update strobes are already gated and sel_i is held at '1'.
+  - instance: u_top
+    port: arst_i
+    reason: >-
+      sld_virtual_jtag exposes no TAP reset, so the core's TCK-side reset is
+      held at '0'; the TAP decoder starts from its declared initial values.
