@@ -16,9 +16,22 @@
 # THREE INDEPENDENT VERSION SURFACES — they do NOT have to agree, and briefly
 # agreeing on 0.9.0 (RTL-P2.1106) was a coincidence of values, not a contract:
 #
-#   version: below        the PACKAGE version the registry pins   -> 1.16.3
+#   version: below        the PACKAGE version the registry pins   -> 1.16.4
 #   rea_regbank.yml       the REGISTER MAP version                -> 0.16.0
 #   C_REA_VERSION         the on-chip RUNTIME FEATURE TIER        -> 0x52454115
+#
+# 1.16.4 (REA-P2.42) is a PATCH: with G_ARM_AT_RESET = true, sample_rst_i no
+# longer reaches the enables of the wide comparator, sequencer and qualifier
+# value/mask registers (RTL-P2.897). One control flop in rr_rea_capture_fsm,
+# set with sample_rst_i and cleared at the first edge after release, reloads
+# the G_RESET_* values instead, at every reset edge (a 1-edge reset included)
+# and at that first edge, unless an arm lands there (then the host values, as
+# the control state takes the arm in the same edge). Through rr_rea_top the
+# behaviour is cycle-identical to 1.16.3. A direct rr_rea_capture_fsm instance
+# must keep arm_pulse_i low while sample_rst_i is high (SPEC "Warm reset and
+# the wide registers"; a simulation-only assertion reports it). Builds with
+# G_ARM_AT_RESET = false are unchanged. No register-map, interface or
+# runtime-tier change.
 #
 # 1.16.3 (REA-P2.38) is a PATCH with no RTL change: the spec clauses of
 # REA-REQ-977 and REA-REQ-978 in requirements.yml now name the SPEC.md heading
@@ -424,7 +437,7 @@
 
 name: rea
 namespace: routertl
-version: "1.16.3"
+version: "1.16.4"
 description: RouteRTL Embedded Analyzer JTAG logic analyzer IP.
 license: MIT
 library: rr_rea

@@ -771,6 +771,10 @@ architecture rtl of rr_rea_capture_fsm is
     signal trig_mode_r  : std_logic_vector(7 downto 0) := C_RESET_TRIG_MODE;
     signal probe_prev_r : std_logic_vector(G_SAMPLE_W - 1 downto 0)
                               := (others => '0');
+    -- REA-P2.42: '1' while sample_rst_i is high (asynchronously set) and for
+    -- the first edge after it; loads the G_RESET_* configuration into the wide
+    -- data registers so sample_rst_i itself never reaches their enables.
+    signal boot_load_r  : std_logic := '0';
     signal trig_op      : natural range 0 to 15 := 0;
     signal trigger_hit : std_logic;
     signal local_fire_pipe : std_logic;
@@ -1327,19 +1331,21 @@ begin
             end if;
         end process;
 
-        -- Data stage: no async reset (RTL-P2.897). When G_ARM_AT_RESET = true,
-        -- C_RESET_QUAL_* initializes at configuration and reloads synchronously
-        -- while sample_rst_i is asserted.
+        -- Data stage: no async reset (RTL-P2.897). C_RESET_QUAL_* initializes
+        -- at configuration; with G_ARM_AT_RESET = true it reloads while
+        -- boot_load_r is set (REA-P2.42), so sample_rst_i stays off these
+        -- enables. An arm wins, as the qualifier controls take it in the same
+        -- edge (arm_pulse_i, unstaged).
         process (sample_clk_i)
         begin
             if rising_edge(sample_clk_i) then
                 probe_s <= probe_i;
-                if G_ARM_AT_RESET and sample_rst_i = '1' then
-                    qual_values_r <= C_RESET_QUAL_VALUES;
-                    qual_masks_r  <= C_RESET_QUAL_MASKS;
-                elsif arm_pulse_i = '1' then
+                if arm_pulse_i = '1' then
                     qual_values_r <= qual_values_i;
                     qual_masks_r  <= qual_masks_i;
+                elsif boot_load_r = '1' then
+                    qual_values_r <= C_RESET_QUAL_VALUES;
+                    qual_masks_r  <= C_RESET_QUAL_MASKS;
                 end if;
             end if;
         end process;
@@ -1570,26 +1576,65 @@ begin
     dpram_addr_o <= std_logic_vector(wr_ptr_r);
     dpram_din_o  <= probe_s;
 
-    -- Wide comparator data is atomic arm-time configuration. The resettable
-    -- enable/state registers below keep it unobservable until this load.
+    -- REA-P2.42: boot_load_r is the one flop on the sample_rst tree that
+    -- stands for the G_ARM_AT_RESET reload of the wide data registers below
+    -- (RTL-P2.897: wide registers stay off that tree). Set asynchronously with
+    -- the reset, so it is '1' at every edge that sees sample_rst_i high,
+    -- including the only edge of a 1-edge reset; cleared at the first edge
+    -- after release, where it reloads the same constants unless an arm lands.
+    process (sample_clk_i, sample_rst_i)
+    begin
+        if G_ARM_AT_RESET and sample_rst_i = '1' then
+            boot_load_r <= '1';
+        elsif rising_edge(sample_clk_i) then
+            boot_load_r <= '0';
+        end if;
+    end process;
+
+    -- An arm during sample_rst_i is ignored by the control state (async
+    -- reset) but would load the data registers below: a caller must keep
+    -- arm_pulse_i low while sample_rst_i is high (rr_rea_top does: its arm
+    -- crossing is reset by the same reset). REA-P2.42.
+    -- pragma translate_off
+    process (sample_clk_i)
+    begin
+        if rising_edge(sample_clk_i) then
+            assert not (G_ARM_AT_RESET and sample_rst_i = '1' and arm_pulse_i = '1')
+                report "rr_rea_capture_fsm: arm_pulse_i high while sample_rst_i is "
+                       & "high; keep the arm low during reset (REA-P2.42)"
+                severity error;
+        end if;
+    end process;
+    -- pragma translate_on
+
     process (sample_clk_i)
     begin
         if rising_edge(sample_clk_i) then
             probe_prev_r <= probe_s;
-            if G_ARM_AT_RESET and sample_rst_i = '1' then
-                trig_value_r     <= C_RESET_TRIG_VALUE;
-                trig_mask_r      <= C_RESET_TRIG_MASK;
-                seq_value_r_flat <= (others => '0');
-                seq_mask_r_flat  <= (others => '0');
-                cond_values_r    <= C_RESET_COND_VALUES;
-                cond_masks_r     <= C_RESET_COND_MASKS;
-            elsif arm_s = '1' then
+        end if;
+    end process;
+
+    -- Wide comparator data is atomic arm-time configuration. The resettable
+    -- enable/state registers below keep it unobservable until this load. An
+    -- arm wins over the boot reload: the control state takes the same arm in
+    -- the same edge (REA-P2.42).
+    process (sample_clk_i)
+    begin
+        if rising_edge(sample_clk_i) then
+            if arm_s = '1' then
                 trig_value_r    <= trig_value_i;
                 trig_mask_r     <= trig_mask_i;
                 seq_value_r_flat <= seq_values_i;
                 seq_mask_r_flat  <= seq_masks_i;
                 cond_values_r   <= cond_values_i;
                 cond_masks_r    <= cond_masks_i;
+            elsif boot_load_r = '1' then
+                trig_value_r     <= C_RESET_TRIG_VALUE;
+                trig_mask_r      <= C_RESET_TRIG_MASK;
+                seq_value_r_flat <= (others => '0');
+                seq_mask_r_flat  <= (others => '0');
+                cond_values_r    <= C_RESET_COND_VALUES;
+                cond_masks_r     <= C_RESET_COND_MASKS;
             end if;
         end if;
     end process;

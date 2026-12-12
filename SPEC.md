@@ -763,6 +763,28 @@ configuration:
   `test_rea_arm_at_reset_axi4lite_p2_33`). `crc_valid` reads 0 until the capture's CRC
   sweep ends: 432 sample cycles after `done` at `G_DEPTH` 64 with a 32-bit
   timestamp plane (measured).
+- **Warm reset and the wide registers** (REA-P2.42, RTL-P2.897). A
+  `sample_rst_i` after a host arm brings the boot configuration back into the
+  wide comparator, sequencer and qualifier value/mask registers as well as the
+  control state. The wide registers stay off the `sample_rst_i` tree: one
+  control flop, set with `sample_rst_i` and cleared at the first edge after it,
+  reloads them at every edge that sees the reset (a 1-edge reset included) and
+  at the first edge after release. With a reset that spans at least one rising
+  edge of `sample_clk_i` (the port rule below), the first compare after release
+  uses the boot configuration. An arm on that first edge after release is taken
+  by the control state and the wide registers together (the host
+  configuration).
+  **Port rules for a direct `rr_rea_capture_fsm` instance:**
+  - Hold `sample_rst_i` high at one rising edge of `sample_clk_i` at least. A
+    shorter pulse resets the control state, but the reload lands on the first
+    edge after it, so that edge still compares with the host values.
+  - Keep `arm_pulse_i` low while `sample_rst_i` is high. The control state
+    ignores such an arm, but the wide registers would load it, leaving host
+    values under a reset-armed core; a simulation-only assertion reports it.
+
+  `rr_rea_top` and every wrapper meet both rules by construction: the reset
+  synchronizer holds the core's reset for two edges or more, and the arm
+  crossing is reset by the same reset.
 - **`G_ARM_AT_RESET = false` ignores every `G_RESET_*`**, even non-zero ones:
   `STATUS = 0`, `CAPTURE_EPOCH = 0`, every register a `G_RESET_*` would load at
   its pre-P2.32 reset value, and the reset trigger pattern does not fire the
