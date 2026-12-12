@@ -10,5 +10,13 @@
 # CDC: nothing here. The crossings and the TCK clock come from REA's SHIPPED
 # constraint, constraints/rr_rea_scoped.xdc (REA-P2.8), so this measurement
 # uses exactly what a consumer gets. It is read after this file
-# (alphabetical), once sample_clk exists for its derived bound.
-create_clock -name sample_clk -period 2.500 [get_ports sample_clk_i]
+# (alphabetical), once the sample clock exists for its derived bound (it finds
+# the clock through its port, not by name).
+#
+# REA-P2.44: the clock is NAMED sample_clk_i because requirements.yml
+# technical.clocks names it so, and rr judges the fmax floor against the clock
+# STA reports under exactly that name. Under the old name, sample_clk, every
+# OOC impl was refused after routing: "STA timed no clock named sample_clk_i".
+# sim/cocotb/tests/test_rea_technical_clocks_named_p2_44.py keeps the two
+# names together.
+create_clock -name sample_clk_i -period 2.500 [get_ports sample_clk_i]
