@@ -1220,7 +1220,7 @@ functional_contract:
   # ── REA-P2.32 boot-time reset-armed capture (G_ARM_AT_RESET, STATUS[10], v0.19) ──
   - id: REA-REQ-977
     kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Boot-time capture (`G_ARM_AT_RESET`, `STATUS` bit[10], REA-P2.32)" }]
+    spec: [{ doc: SPEC.md, clause: "Boot-time reset-armed capture (`G_ARM_AT_RESET`, `STATUS` bit[10], REA-P2.32)" }]
     desc: >-
       With G_ARM_AT_RESET = true, rr_rea_capture_fsm and rr_rea_regbank SHALL
       leave reset ARMED with the synthesis-time G_RESET_PRETRIG, G_RESET_POSTTRIG,
@@ -1245,7 +1245,7 @@ functional_contract:
       capture SHALL behave as before.
   - id: REA-REQ-978
     kind: behavioral
-    spec: [{ doc: SPEC.md, clause: "Boot-time capture (`G_ARM_AT_RESET`, `STATUS` bit[10], REA-P2.32)" }]
+    spec: [{ doc: SPEC.md, clause: "Boot-time reset-armed capture (`G_ARM_AT_RESET`, `STATUS` bit[10], REA-P2.32)" }]
     desc: >-
       STATUS[10] (armed_at_reset, driven by armed_at_reset_o) SHALL read 1 from
       sample_rst_i reset deassertion when G_ARM_AT_RESET = true (both while

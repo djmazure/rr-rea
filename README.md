@@ -111,7 +111,7 @@ UltraScale+ device work since routertl `5c3b01e9b` (RTL-P2.1383).
 Not yet proven: silicon (the rr-openpiton KV260 UART capture is the first
 field case). Host support landed in the RouteRTL SDK with RTL-P2.1373
 (routertl `a9013711`, 2026-09-25): `rr ila capture --qualify` /
-`--qualify-any`, `storage_qualifier:` in `debug/*.yml`, and CSV/VCD exports
+`--qualify-any`, `storage_qualifier:` in a project's `debug/*.yml`, and CSV/VCD exports
 placed by timestamp. The live RouteWave view still places samples by index
 (RTL-P2.1385). Resources: the qualifier is `G_QUAL_CONDS` equality/edge reducers
 over the probe plus `G_QUAL_CONDS x (2 x G_SAMPLE_W + 5)` config flops and

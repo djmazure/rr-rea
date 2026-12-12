@@ -16,9 +16,16 @@
 # THREE INDEPENDENT VERSION SURFACES — they do NOT have to agree, and briefly
 # agreeing on 0.9.0 (RTL-P2.1106) was a coincidence of values, not a contract:
 #
-#   version: below        the PACKAGE version the registry pins   -> 1.16.1
+#   version: below        the PACKAGE version the registry pins   -> 1.16.3
 #   rea_regbank.yml       the REGISTER MAP version                -> 0.16.0
 #   C_REA_VERSION         the on-chip RUNTIME FEATURE TIER        -> 0x52454115
+#
+# 1.16.3 (REA-P2.38) is a PATCH with no RTL change: the spec clauses of
+# REA-REQ-977 and REA-REQ-978 in requirements.yml now name the SPEC.md heading
+# they point at ("Boot-time reset-armed capture ..."; they read "Boot-time
+# capture ...", a heading SPEC.md never had), and README's storage-qualifier
+# line says the debug/*.yml it names is the consuming project's file, not a
+# folder in this package. No register-map, interface or runtime-tier change.
 #
 # 1.16.1 (REA-P2.35) is a PATCH: rtl/rr_rea_jtag_intel.vhd has a new
 # architecture, written from Intel's Virtual JTAG (sld_virtual_jtag)
@@ -417,7 +424,7 @@
 
 name: rea
 namespace: routertl
-version: "1.16.2"
+version: "1.16.3"
 description: RouteRTL Embedded Analyzer JTAG logic analyzer IP.
 license: MIT
 library: rr_rea
