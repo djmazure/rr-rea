@@ -16,9 +16,23 @@
 # THREE INDEPENDENT VERSION SURFACES — they do NOT have to agree, and briefly
 # agreeing on 0.9.0 (RTL-P2.1106) was a coincidence of values, not a contract:
 #
-#   version: below        the PACKAGE version the registry pins   -> 1.16.4
+#   version: below        the PACKAGE version the registry pins   -> 1.16.5
 #   rea_regbank.yml       the REGISTER MAP version                -> 0.16.0
 #   C_REA_VERSION         the on-chip RUNTIME FEATURE TIER        -> 0x52454115
+#
+# 1.16.5 (REA-P2.45) is a PATCH: at a fire through the trigger pipeline,
+# rr_rea_capture_fsm computes the post-trigger lag (stores between the
+# triggering sample and the fire edge) once, in min(C_PF_K, C_PTR_W) bits plus
+# a carry, and loads both post_count and the registered window-full compare
+# from it. The full-width subtract and increment that limited util_default to
+# 187.8 MHz are gone; the value loaded at the fire edge is unchanged in every
+# build. One behaviour fix: when the trigger pipeline is long for the buffer
+# (C_PF_K > C_PTR_W, e.g. G_DEPTH 64 behind a 488-bit, 4-condition trigger),
+# the window-full compare took the lag at the wrong modulus. A decimated or
+# qualified capture whose lag wrapped the write pointer could end up to
+# POSTTRIG cells short, or, with lag + store = 64, store past the window and
+# overwrite its trigger cell; the window is now exact. No register-map,
+# interface or runtime-tier change.
 #
 # 1.16.4 (REA-P2.42) is a PATCH: with G_ARM_AT_RESET = true, sample_rst_i no
 # longer reaches the enables of the wide comparator, sequencer and qualifier
@@ -437,7 +451,7 @@
 
 name: rea
 namespace: routertl
-version: "1.16.4"
+version: "1.16.5"
 description: RouteRTL Embedded Analyzer JTAG logic analyzer IP.
 license: MIT
 library: rr_rea

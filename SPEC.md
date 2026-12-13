@@ -1102,6 +1102,23 @@ Measured out-of-context, placed and routed: Vivado 2024.1, xc7z020clg400-1,
 | util_big | SAMPLE_W 256, DEPTH 8192, TIMESTAMP_W 32, TRIG_CONDS 8, QUAL_CONDS 4 | 35766 | 32187 | 72 | 72 | 0 | 134 MHz |
 | util_seq3 | defaults + TRIG_STAGES 3 | 2130 | 3214 | 0 | 5.5 | 0 | 214 MHz |
 
+**Fire-edge lag (REA-P2.45, 1.16.5).** At a fire through the trigger pipeline
+the FSM loads the post-trigger count with the lag: the cells stored between the
+triggering sample and the fire edge, plus that edge's store when counting
+exactly (decimation or qualification). The lag is computed once, in
+`min(C_PF_K, C_PTR_W)` bits plus a carry (`C_PF_K = clog2(C_PIPE_STAGES + 2)`).
+It is never larger than `C_PIPE_STAGES + 1`, and it wraps with the write
+pointer. On 1.16.4 a full-width subtract and increment in series fed the
+count, the worst path of util_default (187.8 MHz against its 200 MHz floor).
+A build whose pipeline is long for its buffer (`C_PF_K > C_PTR_W`, e.g.
+`G_DEPTH` 64 behind a 488-bit, 4-condition trigger) computed the window-full
+compare at the wrong modulus before 1.16.5. A decimated or qualified capture
+whose lag wrapped the pointer could then end at the fire edge, up to POSTTRIG
+cells short, or, when the lag plus the fire edge's store reached `G_DEPTH`
+(lag 63 + 1 in that geometry), read as zero and store past the window,
+overwriting its trigger cell. Simulation-only guards check the value loaded
+at every pipelined fire against the full-width definition.
+
 - **BRAM follows the block's aspect ratios, not the bit count.** Each capture
   plane (samples, and timestamps when `G_TIMESTAMP_W > 0`) is one
   `rr_rea_dpram` of `G_DEPTH x width`. A 7-series RAMB36 at depth D is

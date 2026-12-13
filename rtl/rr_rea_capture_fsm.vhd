@@ -540,6 +540,16 @@ architecture rtl of rr_rea_capture_fsm is
     -- changes on arm; no pipeline sample can fire in the arm cycle).
     constant C_QUAL_SLOTS : positive := max_nat(1, G_QUAL_CONDS);
     constant C_PF_K       : positive := clog2(C_PIPE_STAGES + 2);
+    -- REA-P2.45: width of the fire-edge lag subtract, min(C_PF_K, C_PTR_W).
+    -- The lag (stores between the triggering sample and the fire edge) wraps
+    -- with the write pointer, so it is computed modulo 2 ** C_PTR_W; when
+    -- the pipeline is long enough that C_PF_K > C_PTR_W, a C_PF_K-bit
+    -- subtract of the pointers wrapped at the wrong modulus and read a lag
+    -- across a pointer wrap as 2 ** C_PTR_W + lag. Otherwise the lag is
+    -- < 2 ** C_PF_K, so its C_PF_K low bits are the value and the full-width
+    -- subtract (the util_default Fmax limiter) is not needed.
+    constant C_LAG_W      : positive :=
+        C_PF_K + C_PTR_W - max_nat(C_PF_K, C_PTR_W);
 
     -- ── REA-P2.32 synthesis-time reset-armed constants ───────────
     constant C_RESET_ARMED : std_logic := rea_bool_to_sl(G_ARM_AT_RESET);
@@ -826,8 +836,6 @@ architecture rtl of rr_rea_capture_fsm is
     -- qual_enable_r feeds the look-ahead evaluator and loads on arm_pulse_i.
     signal qual_enable_s_r : std_logic := '0';
     signal store_tick     : std_logic;
-    -- Stored samples between the triggering sample and now (REA-REQ-955).
-    signal fire_lag       : unsigned(C_PTR_W - 1 downto 0);
     signal effective_internal : std_logic;
 
     -- RTL-P2.658(b): the trig value/mask are banked into ceil(W/32) 32-bit
@@ -1454,6 +1462,35 @@ begin
         end if;
     end process;
 
+    -- REA-P2.45 equivalence guard (simulation only): on the cycle after a
+    -- pipelined fire edge, the post_count_r the narrow lag loaded must equal
+    -- the full-width definition it replaced: (wr_ptr - trigger pointer)
+    -- modulo the pointer width, + this edge's store when counting exactly.
+    -- Every sim that fires through the trigger pipeline checks the load.
+    p_fire_load_ref : process (sample_clk_i)
+        variable v_ref      : unsigned(C_PTR_W downto 0) := (others => '0');
+        variable v_was_trig : std_logic := '1';
+        variable v_was_pipe : std_logic := '0';
+    begin
+        if rising_edge(sample_clk_i) then
+            if sample_rst_i = '0' and triggered_r = '1' and v_was_trig = '0'
+               and v_was_pipe = '1' then
+                assert post_count_r = v_ref
+                    report "REA-P2.45: fire-edge post_count "
+                           & integer'image(to_integer(post_count_r))
+                           & " /= full-width lag "
+                           & integer'image(to_integer(v_ref))
+                    severity failure;
+            end if;
+            v_was_trig := triggered_r or sample_rst_i;
+            v_was_pipe := local_fire_pipe;
+            v_ref := resize(wr_ptr_r - local_fire_ptr, v_ref'length);
+            if exact_count = '1' then
+                v_ref := v_ref + unsigned'("" & store_sample);
+            end if;
+        end if;
+    end process;
+
     -- REA-T3.2 equivalence guards (simulation only), every cycle out of
     -- reset: each retimed flag must equal the combinational definition it
     -- replaced, so every sim that decimates or sequences checks the retiming.
@@ -1490,14 +1527,11 @@ begin
     end process;
     -- pragma translate_on
 
-    fire_lag <= wr_ptr_r - local_fire_ptr when local_fire_pipe = '1'
-                else (others => '0');
-
     -- REA-T2.5: PRETRIG_VALID of a pipeline-detected trigger is the number of
     -- samples stored after the arm and before the TRIGGERING sample, capped at
     -- PRETRIG. That is since_arm as it stood when the sample entered the
     -- trigger pipeline: every store between entry and fire bumps since_arm and
-    -- wr_ptr alike, so it equals the old since_arm - fire_lag, except that
+    -- wr_ptr alike, so it equals the old since_arm - lag (stores since the sample entered), except that
     -- since_arm saturates at DEPTH, where the subtraction undercounted (DEPTH
     -- - lag < PRETRIG). Capping here and copying the carried value at the fire
     -- edge also takes the subtract/compare carry chains out of the fire path.
@@ -1644,6 +1678,8 @@ begin
         -- REA-P2.11: window-full threshold and the fire-edge lag (low bits).
         variable v_thr   : unsigned(C_PTR_W downto 0);
         variable v_x_low : unsigned(C_PF_K - 1 downto 0);
+        -- REA-P2.45: the fire-edge lag, with a carry bit for + store_sample.
+        variable v_lag   : unsigned(C_LAG_W downto 0);
     begin
         if sample_rst_i = '1' then
             armed_r          <= C_RESET_ARMED;
@@ -1972,7 +2008,7 @@ begin
                             pretrig_valid_r <= pipeline_final_pv;
                         end if;
                     else
-                        -- trigger_i / force_i: no pipeline lag (fire_lag = 0).
+                        -- trigger_i / force_i: no pipeline lag (lag = 0).
                         -- The trigger cell is the store at wr_ptr_r in THIS
                         -- cycle, so every store counted by since_arm precedes
                         -- it, in every mode (REA-REQ-955/960). REA-P2.28: the
@@ -1988,25 +2024,24 @@ begin
                                                       pretrig_valid_r'length);
                         end if;
                     end if;
-                    -- REA-P2.11: v_x_low = the low C_PF_K bits of the value
-                    -- loaded into post_count_r below (the trigger-pipeline
-                    -- lag, <= C_PIPE_STAGES + 1, so the low bits ARE the
-                    -- value), for the registered window-full compare.
+                    -- REA-P2.11: v_x_low = the value loaded into
+                    -- post_count_r below, in C_PF_K bits, for the registered
+                    -- window-full compare. REA-P2.45: both come from one
+                    -- C_LAG_W-bit lag (see C_LAG_W), so no full-width
+                    -- subtract and increment sit in front of post_count_r.
                     v_x_low := (others => '0');
                     if local_fire_pipe = '1' then
                         trig_ptr_r <= local_fire_ptr;
-                        v_x_low := resize(wr_ptr_r, C_PF_K)
-                                   - resize(local_fire_ptr, C_PF_K);
+                        v_lag := resize(resize(wr_ptr_r, C_LAG_W)
+                                        - resize(local_fire_ptr, C_LAG_W),
+                                        v_lag'length);
                         if exact_count = '1' then
                             -- Cells written from the trigger position on,
                             -- including this edge's store (REA-REQ-955/960).
-                            post_count_r <= resize(fire_lag, post_count_r'length)
-                                            + unsigned'("" & store_sample);
-                            v_x_low := v_x_low + unsigned'("" & store_sample);
-                        else
-                            post_count_r <= resize(wr_ptr_r - local_fire_ptr,
-                                                   post_count_r'length);
+                            v_lag := v_lag + unsigned'("" & store_sample);
                         end if;
+                        post_count_r <= resize(v_lag, post_count_r'length);
+                        v_x_low := resize(v_lag, C_PF_K);
                     else
                         trig_ptr_r <= wr_ptr_r;
                         post_count_r <= (others => '0');
